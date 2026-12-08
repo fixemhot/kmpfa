@@ -770,7 +770,7 @@
     </div>
     <div class="setrow" style="display:none">
       <h3>🦟 정기 방역 자동 메일 (격월)</h3>
-      <p>방역은 ㈜포컴이 자체 실시합니다. 2개월마다 지정한 날짜 오전에, 담당 회원들에게 방역 실시 월 안내 메일이 자동 발송됩니다. 발송 계정은 시트 소유 구글 계정입니다.</p>
+      <p>방역 실시 주체를 설정하세요. 2개월마다 지정한 날짜 오전에, 담당 회원들에게 방역 실시 월 안내 메일이 자동 발송됩니다. 발송 계정은 시트 소유 구글 계정입니다.</p>
       <div class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="p_on" style="width:18px;height:18px"><label style="margin:0">자동 발송 사용</label></div>
       <div class="field"><label>받는 이메일 (담당자 — 쉼표로 여러 명)</label><input type="text" id="p_email" placeholder="sojang@naver.com, kim@naver.com" /></div>
       <div class="field"><label>참조(CC, 선택 — 내 메일을 넣으면 발송 확인 가능)</label><input type="text" id="p_cc" placeholder="me@gmail.com" /></div>
@@ -3085,7 +3085,7 @@
     fillSigs(el);
   }
 
-  // ---- 공통 기안서 (포컴 가족) ----
+  // ---- 공통 기안서 (직원) ----
   var draftAtts=[];
   function openStaffDraft(){
     if(!isAdmin()&&!mySigs.me){if(confirm("기안서에는 내 서명이 붙습니다.\n먼저 내 서명을 등록할까요?")){openSigCapture("me","내",function(){if(isStaff())renderHome();else renderNotices();openStaffDraft();});}return;}
@@ -3159,7 +3159,7 @@
     var box=$("dfList");if(box)box.innerHTML=draftAtts.map(function(a){return '<div class="achip"><span class="fico">📄</span><span class="nm">'+esc(a.name)+'</span></div>';}).join("");
   });
 
-  // ---- 급여명세서 보기 (포컴 가족) ----
+  // ---- 급여명세서 보기 (직원) ----
   function openPayslip(p){
     var s=p.slip||{};
     if(s.pdf&&s.pdf.url){
