@@ -7,7 +7,7 @@
 <meta content="화장 완료 후 보호자 동의·전자서명, 장례확인서 발급, 관할 구청 통보, 동물등록 변경신고 안내까지 한 흐름으로 잇는 협회 통합 관리 시스템" name="description"/>
 <meta content="noindex,nofollow" name="robots"/>
 <link href="images/favicon.svg" rel="icon" type="image/svg+xml"/>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600&family=Nanum+Myeongjo:wght@400;700;800&display=swap">
 <style>
 /* 레이아웃: 상단 고정 바 + 한 열 카드 흐름, 폰 폭 기준. 상태는 pill, 숫자는 tabular */
 :root{
@@ -100,6 +100,24 @@ td.mono{font-family:var(--mono);font-size:12px}
 .foot{font-size:12px;color:var(--mute);line-height:1.6}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:13px;z-index:20;max-width:calc(100% - 32px)}
 .loading{color:var(--mute);font-size:14px;padding:24px 0;text-align:center}
+/* 홈페이지 공통 상단 메뉴 (보호자 서명 화면 ?t= 에서는 숨김) */
+.site-top{font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:17px;line-height:1.85;word-break:keep-all;color:#2A2724}
+.site-top .wrap{box-sizing:content-box}
+.site-top nav a:hover{color:#5E4A34}
+.site-top a:focus-visible,.site-top button:focus-visible{outline:2px solid #7A6247;outline-offset:2px}
+html.owner .site-top{display:none}
+html:not(.owner) header.top .brand{display:none}
+html:not(.owner):not(.op) header.top{display:none}
+html.op .site-top{position:relative!important}
+@media (max-width:760px){
+  .site-brand img{width:50px!important}
+  .site-brand{font-size:1rem!important}
+  .site-top .menu-btn{display:block!important}
+  .site-top nav{display:none;position:absolute;left:0;right:0;top:68px;background:#F5F2EB;border-bottom:1px solid #E2DCD0}
+  .site-top nav.open{display:block}
+  .site-top nav ul{flex-direction:column!important;gap:0!important;padding:8px 24px 16px!important}
+  .site-top nav a{display:block;padding:12px 0!important;border-bottom:1px solid #E2DCD0!important}
+}
 @media print{
   body *{visibility:hidden}
   .print-area,.print-area *{visibility:visible}
@@ -109,6 +127,14 @@ td.mono{font-family:var(--mono);font-size:12px}
 </style>
 </head>
 <body>
+<script>if(new URLSearchParams(location.search).get("t"))document.documentElement.classList.add("owner");</script>
+<header class="site-top" style="position:sticky;top:0;z-index:50;background:#F5F2EB;border-bottom:1px solid #E2DCD0">
+<div class="wrap" style="max-width:1120px;margin:0 auto;padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:68px">
+<a class="site-brand" href="index.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;font-family:'Nanum Myeongjo','Batang',serif;font-weight:700;font-size:1.12rem;color:#2A2724;text-decoration:none;letter-spacing:-.01em;display:flex;align-items:flex-end;gap:10px;border-bottom:1px solid #7A6247;padding-bottom:3px"><span>한국반려동물이동장례협회<small style="display:block;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-weight:400;font-size:.68rem;color:#847C71;letter-spacing:.06em;margin-top:2px">Korea Mobile Pet Funeral Association</small></span><img alt="" src="images/logo-header.png" width="72" height="36" style="width:72px;height:auto;flex:none;margin-bottom:-2px"/></a>
+<button aria-controls="nav" aria-expanded="false" class="menu-btn" onclick="var n=document.getElementById('nav');n.classList.toggle('open');this.setAttribute('aria-expanded',n.classList.contains('open'))" style="display:none;background:none;border:1px solid #E2DCD0;border-radius:6px;padding:8px 10px;font:inherit;color:#2A2724;cursor:pointer">메뉴</button>
+<nav aria-label="주요 메뉴" id="nav"><ul style="list-style:none;margin:0;padding:0;display:flex;gap:28px"><li><a href="about.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;color:#2A2724;text-decoration:none;font-size:.95rem;padding:6px 0;border-bottom:2px solid transparent">협회 소개</a></li><li><a href="program.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;color:#2A2724;text-decoration:none;font-size:.95rem;padding:6px 0;border-bottom:2px solid transparent">사업 안내</a></li><li><a href="petition.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;color:#2A2724;text-decoration:none;font-size:.95rem;padding:6px 0;border-bottom:2px solid transparent">청원 현황</a></li><li><a href="activity.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;color:#2A2724;text-decoration:none;font-size:.95rem;padding:6px 0;border-bottom:2px solid transparent">활동 계획</a></li><li><a href="certificate.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;color:#2A2724;text-decoration:none;font-size:.95rem;padding:6px 0;border-bottom:2px solid transparent">자격증</a></li><li><a href="news.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;color:#2A2724;text-decoration:none;font-size:.95rem;padding:6px 0;border-bottom:2px solid transparent">소식</a></li><li><a aria-current="page" href="portal.html" style="color:#7A6247;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px;color:#2A2724;text-decoration:none;font-size:.95rem;padding:6px 0;border-bottom:2px solid transparent;border-bottom-color:#7A6247;color:#5E4A34">통합창구</a></li><li><a href="staff/" style="color:#FFFFFF;background:#7A6247;text-decoration:none;font-size:.9rem;font-weight:600;padding:6px 14px;border-radius:999px;white-space:nowrap">회원앱</a></li></ul></nav>
+</div>
+</header>
 <header class="top"><div class="in">
   <a class="brand" href="index.html"><div class="mark">K</div><div><b>이동장례 통합창구</b><small>한국반려동물이동장례협회</small></div></a>
   <div class="tabs" role="tablist" id="optabs" hidden>
@@ -353,14 +379,14 @@ td.mono{font-family:var(--mono);font-size:12px}
 
   // ───── 운영자 화면 ─────
   function home(){
-    tabs.hidden=true; mount('tpl-home');
+    tabs.hidden=true; document.documentElement.classList.remove('op'); mount('tpl-home');
     $('f-login').onsubmit=function(ev){ ev.preventDefault(); var c=$('op-code').value.trim().toUpperCase(); if(!c) return;
       CODE=c; api({action:'op_login'},true).then(function(j){ if(j.error){ CODE=''; return showErr($('login-err'),j.error); } ss('kmpfa_op',c); OP=j.operator; opView('new'); }); };
   }
   function setTab(v){ [].forEach.call(tabs.querySelectorAll('button'),function(b){b.setAttribute('aria-selected',b.dataset.view===v?'true':'false');}); }
   tabs.addEventListener('click',function(e){ var b=e.target.closest('button'); if(!b) return; if(b.dataset.view==='logout'){ ss('kmpfa_op',null); CODE=''; OP=null; return home(); } opView(b.dataset.view); });
   function opBanner(){ if(OP&&OP.is_test){ var d=document.createElement('div'); d.className='banner'; d.textContent='시험 운영자로 접속 중입니다 ('+OP.name+'). 시험 기록은 실제 통보에 쓰지 마세요.'; app.prepend(d);} }
-  function opView(v){ tabs.hidden=false; setTab(v);
+  function opView(v){ tabs.hidden=false; document.documentElement.classList.add('op'); setTab(v);
     if(v==='new') viewNew(); else if(v==='ledger') viewLedger(); else if(v==='notice') viewNotice(); }
 
   function viewNew(){
