@@ -819,6 +819,7 @@
     <button class="nav-btn" data-v="list"><span class="navic">📋</span>내역</button>
     <button class="nav-btn" data-v="settlement"><span class="navic">🧾</span>결산</button>
     <button class="nav-btn" data-v="field"><span class="navic">🛠️</span>현장</button>
+    <button type="button" id="navCall" onclick="location.href='call.html'"><span class="navic">🚐</span>콜 연결</button>
     <button class="nav-btn" data-v="settings"><span class="navic">⚙️</span>설정</button>
   </div>
 </div>
@@ -3418,8 +3419,8 @@
   })();
 })();
 </script>
-<!-- (12/9) 이동장례 콜 연결 화면으로 가는 단추: 로그인한 뒤에만 보입니다 -->
+<!-- (12/9) 이동장례 콜 연결 화면으로 가는 단추: 아래 메뉴가 없는 회원 화면에서만 보입니다 (관리자·임원은 아래 메뉴의 「콜 연결」) -->
 <div id="callGoWrap" style="display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:140px;width:100%;max-width:480px;z-index:9;pointer-events:none;text-align:right;padding:0 12px;box-sizing:border-box"><a href="call.html" style="pointer-events:auto;display:inline-block;background:#7A6247;color:#fff;font-weight:700;font-size:14px;text-decoration:none;padding:10px 15px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.28)">🚐 콜 연결</a></div>
-<script>(function(){function f(){var w=document.getElementById("callGoWrap");if(!w)return;var s=null;try{s=JSON.parse(localStorage.getItem("fc_sess")||"null");}catch(e){}w.style.display=(s&&s.tk&&!document.body.classList.contains("on-login"))?"block":"none";}f();setInterval(f,1500);})();</script>
+<script>(function(){function f(){var w=document.getElementById("callGoWrap");if(!w)return;var s=null;try{s=JSON.parse(localStorage.getItem("fc_sess")||"null");}catch(e){}w.style.display=(s&&s.tk&&s.role==="staff"&&!document.body.classList.contains("on-login"))?"block":"none";}f();setInterval(f,1500);})();</script>
 </body>
 </html>
