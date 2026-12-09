@@ -1386,6 +1386,8 @@ async function handlePost(c, body) {
   const isMgr = !!who && who.role === "manager";
   const mgrOwn = (row)=>String(row.site) === String(W.site) && String(row.createdRole) === "manager" && !row.role1By && !row.role2By;
   const TEST = await c.testMode();
+  // (12/9) 이동장례 콜 연결
+  if (CALL_PUBLIC[a] || CALL_MEMBER[a] || CALL_OFFICE[a]) return await handleCall(c, a, body, W);
   // ============ (11/9) 홈페이지 일반회원 가입 신청 (로그인 없이) ============
   if (a === "join") {
     const f = body.form || {};
@@ -2799,6 +2801,356 @@ async function handlePost(c, body) {
     error: "unknown action"
   };
 }
+// ============ (12/9) 이동장례 콜 연결: 보호자 요청 → 가까운 회원 차량에 콜 → 수락 · 진행 ============
+// 자료는 settings 표의 CALLS 한 칸에 JSON으로 둔다 (이사 시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
+const CALL_PUBLIC = { callNew: 1, callTrack: 1, callCancel: 1, callSupply: 1 };
+const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1 };
+const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1 };
+Object.assign(PUBLIC_ACTIONS, CALL_PUBLIC);
+Object.assign(STAFF_ACTIONS, CALL_MEMBER);
+Object.assign(MANAGER_ACTIONS, CALL_MEMBER, CALL_OFFICE);
+const CALL_ACTIVE = ["assigned", "enroute", "arrived", "service"];
+const CALL_NEXT = { assigned: "enroute", enroute: "arrived", arrived: "service", service: "done" };
+const CALL_STEP_TXT = { enroute: "출발", arrived: "도착", service: "장례 시작", done: "장례 마침" };
+const CALL_ETC = "그 밖의 지역";
+// 시·군·구청 대략 위치 (위도, 경도). 거리 순서를 정하는 데만 쓴다.
+const CALL_AREAS = {
+  "서울 종로구": [37.573, 126.979], "서울 중구": [37.564, 126.997], "서울 용산구": [37.532, 126.990], "서울 성동구": [37.563, 127.037],
+  "서울 광진구": [37.538, 127.082], "서울 동대문구": [37.574, 127.040], "서울 중랑구": [37.606, 127.093], "서울 성북구": [37.589, 127.017],
+  "서울 강북구": [37.640, 127.025], "서울 도봉구": [37.669, 127.047], "서울 노원구": [37.654, 127.056], "서울 은평구": [37.603, 126.929],
+  "서울 서대문구": [37.579, 126.937], "서울 마포구": [37.566, 126.902], "서울 양천구": [37.517, 126.867], "서울 강서구": [37.551, 126.850],
+  "서울 구로구": [37.495, 126.888], "서울 금천구": [37.457, 126.895], "서울 영등포구": [37.526, 126.896], "서울 동작구": [37.512, 126.940],
+  "서울 관악구": [37.478, 126.951], "서울 서초구": [37.484, 127.033], "서울 강남구": [37.517, 127.047], "서울 송파구": [37.515, 127.106],
+  "서울 강동구": [37.530, 127.124],
+  "인천 중구": [37.474, 126.622], "인천 동구": [37.474, 126.643], "인천 미추홀구": [37.464, 126.650], "인천 연수구": [37.410, 126.678],
+  "인천 남동구": [37.447, 126.731], "인천 부평구": [37.507, 126.722], "인천 계양구": [37.537, 126.738], "인천 서구": [37.545, 126.676],
+  "인천 강화군": [37.747, 126.488], "인천 옹진군": [37.447, 126.637],
+  "경기 수원시": [37.263, 127.029], "경기 성남시": [37.420, 127.127], "경기 의정부시": [37.738, 127.034], "경기 안양시": [37.394, 126.957],
+  "경기 부천시": [37.503, 126.766], "경기 광명시": [37.479, 126.865], "경기 평택시": [36.992, 127.113], "경기 동두천시": [37.904, 127.061],
+  "경기 안산시": [37.322, 126.831], "경기 고양시": [37.658, 126.832], "경기 과천시": [37.429, 126.988], "경기 구리시": [37.594, 127.130],
+  "경기 남양주시": [37.636, 127.217], "경기 오산시": [37.150, 127.077], "경기 시흥시": [37.380, 126.803], "경기 군포시": [37.362, 126.935],
+  "경기 의왕시": [37.345, 126.968], "경기 하남시": [37.539, 127.215], "경기 용인시": [37.241, 127.178], "경기 파주시": [37.760, 126.780],
+  "경기 이천시": [37.272, 127.435], "경기 안성시": [37.008, 127.280], "경기 김포시": [37.615, 126.716], "경기 화성시": [37.200, 126.831],
+  "경기 광주시": [37.429, 127.255], "경기 양주시": [37.785, 127.046], "경기 포천시": [37.895, 127.200], "경기 여주시": [37.298, 127.637],
+  "경기 연천군": [38.096, 127.075], "경기 가평군": [37.831, 127.510], "경기 양평군": [37.492, 127.488]
+};
+function callKm(a, b) {
+  if (!a || !b) return null;
+  const rad = Math.PI / 180, dLat = (b[0] - a[0]) * rad, dLng = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 1.3 * 10) / 10; // 도로 사정을 감안해 직선거리의 1.3배
+}
+function callEta(km) {
+  return km == null ? null : Math.max(10, Math.round((km * 2.5 + 8) / 5) * 5);
+}
+function callPos(o) {
+  if (!o) return null;
+  const la = Number(o.lat), ln = Number(o.lng);
+  if (la > 33 && la < 39.5 && ln > 124 && ln < 132) return [la, ln];
+  return CALL_AREAS[o.area] || null;
+}
+function callIsImm(r) {
+  return r.when !== "reserve";
+}
+function callJobTime(r) {
+  return callIsImm(r) ? Number(r.created) : Date.parse(r.date + "T" + r.time + ":00+09:00");
+}
+function callConflict(st, empId, r) {
+  const t = callJobTime(r), gap = (Number(st.cfg.gapH) || 3) * 3600000;
+  return st.reqs.some((o)=>o.id !== r.id && o.assignedTo === empId && CALL_ACTIVE.includes(o.status) && (callIsImm(o) && callIsImm(r) || Math.abs(callJobTime(o) - t) < gap));
+}
+function callCands(st, r, names) {
+  const rp = callPos(r), maxKm = Number(st.cfg.maxKm) || 80;
+  if (!rp) return []; // 위치를 알 수 없는 요청(그 밖의 지역)은 사무국이 직접 배정
+  return Object.keys(st.on).filter((id)=>st.on[id] && st.on[id].on && names[id] && !r.offered.includes(id) && !callConflict(st, id, r)).map((id)=>({
+      id,
+      km: callKm(callPos(st.on[id]), rp)
+    })).filter((x)=>x.km != null && x.km <= maxKm).sort((a, b)=>a.km - b.km);
+}
+function callLog(st, r, text, now) {
+  st.log.unshift({ t: now, id: r.id, text });
+  if (st.log.length > 120) st.log.length = 120;
+  if (!r.hist.length || r.hist[r.hist.length - 1].st !== r.status) r.hist.push({ t: now, st: r.status });
+}
+function callNextOffer(st, r, names, now) {
+  const cs = callCands(st, r, names);
+  if (!cs.length) {
+    r.status = "unassigned";
+    r.offerTo = "";
+    r.offerEnds = 0;
+    callLog(st, r, "받을 수 있는 차량이 없습니다. 사무국 확인이 필요합니다.", now);
+    return;
+  }
+  const m = cs[0];
+  r.offered.push(m.id);
+  r.offerTo = m.id;
+  r.offerEnds = now + (Number(st.cfg.offerMin) || 3) * 60000;
+  r.status = "searching";
+  callLog(st, r, names[m.id] + " 회원에게 콜을 보냈습니다" + (m.km == null ? "" : " (약 " + m.km + "km)"), now);
+}
+function callSweep(st, names, now) {
+  let ch = false;
+  st.reqs.forEach((r)=>{
+    if (r.status === "searching" && r.offerEnds <= now) {
+      callLog(st, r, (names[r.offerTo] || "회원") + " 회원이 시간 안에 수락하지 않았습니다", now);
+      callNextOffer(st, r, names, now);
+      ch = true;
+    }
+  });
+  return ch;
+}
+async function callState() {
+  const row = must(await sb.from("settings").select("key,value").eq("key", "CALLS").maybeSingle());
+  let st = null;
+  try {
+    st = row && row.value ? JSON.parse(row.value) : null;
+  } catch (_e) {
+    st = null;
+  }
+  if (!st || typeof st !== "object") st = {};
+  st.seq = Number(st.seq) || 0;
+  if (!Array.isArray(st.reqs)) st.reqs = [];
+  if (!st.on || typeof st.on !== "object") st.on = {};
+  if (!Array.isArray(st.log)) st.log = [];
+  st.cfg = Object.assign({ offerMin: 3, gapH: 3, maxKm: 80, test: true }, st.cfg || {});
+  return st;
+}
+async function callSave(st) {
+  // 끝난 요청(마침·취소)은 최근 150건만 남긴다
+  let closed = 0;
+  st.reqs = st.reqs.filter((r)=>r.status !== "done" && r.status !== "cancelled" || ++closed <= 150);
+  must(await sb.from("settings").upsert({ key: "CALLS", value: JSON.stringify(st) }));
+}
+async function handleCall(c, a, body, W) {
+  const now = Date.now();
+  const str = (v, n)=>String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n);
+  const live = (await c.rows("emp")).filter((x)=>String(x.status) !== "퇴사" && String(x.status) !== "입사예정");
+  const canDrive = (x)=>!!x && (OFFICER_RE.test(String(x.role || "")) || /운영회원/.test(String(x.mtype || "")));
+  const names = {};
+  live.filter(canDrive).forEach((x)=>names[String(x.id)] = String(x.name || "회원"));
+  const me = W && W.emp && (W.role === "staff" || W.role === "manager") ? W.emp : null;
+  const myId = me ? String(me.id) : "";
+  const isOffice = !!W && (W.role === "admin" || W.role === "manager" && !!W.emp && /사무국장|회장|대표/.test(String(W.emp.role || "")));
+  const stateOf = (st, id)=>{
+    if (!st.on[id] || !st.on[id].on) return "꺼짐";
+    return st.reqs.some((o)=>o.assignedTo === id && CALL_ACTIVE.includes(o.status) && (callIsImm(o) || o.status !== "assigned")) ? "진행 중" : "대기";
+  };
+  const offerView = (st, r, id)=>{
+    const km = callKm(callPos(st.on[id]), callPos(r));
+    return { id: r.id, area: r.area, pet: r.pet, size: r.size, when: r.when, date: r.date || "", time: r.time || "", km, eta: callEta(km), offerEnds: r.offerEnds };
+  };
+  const fullView = (st, r)=>{
+    const km = r.assignedTo ? callKm(callPos(st.on[r.assignedTo]), callPos(r)) : null;
+    return {
+      id: r.id, created: r.created, via: r.via, phone: r.phone, area: r.area, addr: r.addr, pet: r.pet, size: r.size,
+      when: r.when, date: r.date || "", time: r.time || "", memo: r.memo || "", status: r.status, office: r.office || {}, hist: r.hist,
+      offerTo: r.offerTo || "", offerToName: r.offerTo ? names[r.offerTo] || "회원" : "", offerEnds: r.offerEnds || 0, offeredN: r.offered.length,
+      assignedTo: r.assignedTo || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", km, eta: callEta(km)
+    };
+  };
+  const trackView = (st, r)=>{
+    const km = r.assignedTo ? callKm(callPos(st.on[r.assignedTo]), callPos(r)) : null;
+    return {
+      id: r.id, created: r.created, status: r.status, hist: r.hist, area: r.area, addr: r.addr, pet: r.pet, size: r.size,
+      when: r.when, date: r.date || "", time: r.time || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", eta: callEta(km)
+    };
+  };
+  const mePayload = (st)=>({
+      ok: true, now: Date.now(), office: isOffice, cfg: { offerMin: st.cfg.offerMin, test: !!st.cfg.test },
+      me: me ? { id: myId, name: String(me.name || ""), can: canDrive(me), on: !!(st.on[myId] && st.on[myId].on), area: st.on[myId] && st.on[myId].area || "", gps: !!(st.on[myId] && st.on[myId].lat), state: stateOf(st, myId) } : null,
+      offers: me ? st.reqs.filter((r)=>r.status === "searching" && r.offerTo === myId).map((r)=>offerView(st, r, myId)) : [],
+      jobs: me ? st.reqs.filter((r)=>r.assignedTo === myId && CALL_ACTIVE.includes(r.status)).map((r)=>fullView(st, r)) : [],
+      doneN: me ? st.reqs.filter((r)=>r.assignedTo === myId && r.status === "done").length : 0
+    });
+  const boardPayload = (st)=>({
+      ok: true, now: Date.now(), cfg: st.cfg,
+      reqs: st.reqs.map((r)=>fullView(st, r)),
+      vehicles: live.filter(canDrive).map((x)=>{
+        const id = String(x.id), o = st.on[id] || {};
+        return { id, name: String(x.name || ""), role: String(x.role || x.mtype || ""), state: stateOf(st, id), area: o.area || "", gps: !!o.lat, at: o.at || 0 };
+      }).sort((p, q)=>(p.state === "꺼짐" ? 1 : 0) - (q.state === "꺼짐" ? 1 : 0) || String(p.name).localeCompare(String(q.name), "ko")),
+      log: st.log.slice(0, 40)
+    });
+  const formOf = (f, needConsent)=>{
+    f = f || {};
+    const digits = String(f.phone || "").replace(/\D/g, "");
+    if (digits.length < 9 || digits.length > 11) return { err: "연락처를 숫자 9~11자리로 적어 주세요." };
+    const phone = /^02/.test(digits) ? digits.replace(/^(02)(\d{3,4})(\d{4})$/, "$1-$2-$3") : digits.length === 11 ? digits.replace(/(\d{3})(\d{4})(\d{4})/, "$1-$2-$3") : digits.length === 10 ? digits.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3") : digits;
+    const area = str(f.area, 20);
+    if (!CALL_AREAS[area] && area !== CALL_ETC) return { err: "계신 지역을 골라 주세요." };
+    const addr = str(f.addr, 100);
+    if (!addr) return { err: "나머지 주소를 적어 주세요." };
+    const pet = str(f.pet, 10), size = str(f.size, 10), when = str(f.when, 10);
+    if (![ "강아지", "고양이", "그 밖" ].includes(pet)) return { err: "반려동물 종류를 골라 주세요." };
+    if (![ "소형", "중형", "대형" ].includes(size)) return { err: "크기를 골라 주세요." };
+    if (![ "now", "today", "reserve" ].includes(when)) return { err: "희망 시간을 골라 주세요." };
+    let date = "", time = "";
+    if (when === "reserve") {
+      date = str(f.date, 10);
+      time = str(f.time, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return { err: "예약 날짜와 시각을 골라 주세요." };
+      const t = Date.parse(date + "T" + time + ":00+09:00");
+      if (!(t > now)) return { err: "예약 시각이 이미 지났습니다. 다시 골라 주세요." };
+      if (t > now + 60 * 86400000) return { err: "예약은 60일 안의 날짜로 골라 주세요." };
+    }
+    if (needConsent && f.consent !== true) return { err: "연락처와 주소 전달에 동의해 주셔야 요청할 수 있습니다." };
+    const la = Number(f.lat), ln = Number(f.lng), gps = la > 33 && la < 39.5 && ln > 124 && ln < 132;
+    return { val: { phone, area, addr, pet, size, when, date, time, memo: str(f.memo, 300), lat: gps ? la : 0, lng: gps ? ln : 0 } };
+  };
+  const create = (st, v, via)=>{
+    st.seq++;
+    const r = {
+      id: "C-" + String(st.seq).padStart(4, "0"), key: b64url(crypto.getRandomValues(new Uint8Array(12))), created: now, via,
+      ...v, status: "searching", offered: [], offerTo: "", offerEnds: 0, assignedTo: "", assignedName: "", office: {}, hist: [], test: !!st.cfg.test
+    };
+    st.reqs.unshift(r);
+    callLog(st, r, via === "web" ? "보호자 화면에서 요청이 들어왔습니다" : "전화 요청을 사무국이 입력했습니다", now);
+    callNextOffer(st, r, names, now);
+    return r;
+  };
+  const find = (st, id)=>st.reqs.filter((r)=>r.id === String(id || ""))[0] || null;
+
+  // ----- 보호자 (로그인 없음) -----
+  if (a === "callSupply") {
+    const f = body.form || {}, when = [ "now", "today", "reserve" ].includes(String(f.when)) ? String(f.when) : "now";
+    const probe = { id: "", created: now, when, date: str(f.date, 10), time: str(f.time, 5), area: str(f.area, 20), lat: f.lat, lng: f.lng, offered: [] };
+    if (when === "reserve" && !(Date.parse(probe.date + "T" + probe.time + ":00+09:00") > now)) return { ok: true, n: 0, eta: null, need: true };
+    const st = await callState();
+    const cs = callCands(st, probe, names);
+    return { ok: true, n: cs.length, eta: cs.length ? callEta(cs[0].km) : null, test: !!st.cfg.test };
+  }
+  if (a === "callNew") {
+    const ip = String(body._ip || "").replace(/[^0-9a-fA-F.:]/g, "").slice(0, 45) || "none";
+    const jk = "call_" + ip;
+    if (await failCount(jk) >= 10) return { ok: false, error: "같은 곳에서 요청이 너무 많습니다. 10분 뒤 다시 시도하시거나 사무국으로 전화해 주세요." };
+    const f = formOf(body.form, true);
+    if (f.err) return { ok: false, error: f.err };
+    await failAdd(jk);
+    const st = await callState();
+    callSweep(st, names, now);
+    const r = create(st, f.val, "web");
+    await callSave(st);
+    return { ok: true, id: r.id, key: r.key, track: trackView(st, r), now: Date.now() };
+  }
+  if (a === "callTrack" || a === "callCancel") {
+    const st = await callState();
+    const r = find(st, body.id);
+    if (!r || !body.key || r.key !== String(body.key)) return { ok: false, gone: true, error: "요청을 찾을 수 없습니다." };
+    let ch = callSweep(st, names, now);
+    if (a === "callCancel") {
+      if (![ "searching", "unassigned", "assigned" ].includes(r.status)) return { ok: false, error: "차량이 출발한 뒤에는 담당 회원이나 사무국에 전화로 알려 주세요.", track: trackView(st, r) };
+      r.status = "cancelled";
+      r.offerTo = "";
+      callLog(st, r, "보호자가 요청을 취소했습니다", now);
+      ch = true;
+    }
+    if (ch) await callSave(st);
+    return { ok: true, track: trackView(st, r), now: Date.now() };
+  }
+
+  // ----- 회원 (로그인) -----
+  if (CALL_MEMBER[a]) {
+    const st = await callState();
+    let ch = callSweep(st, names, now);
+    if (a !== "callMe") {
+      if (!me || !canDrive(me)) return { ok: false, error: "콜은 운영회원과 임원만 받을 수 있습니다." };
+      if (a === "callOn") {
+        const area = str(body.area, 20);
+        if (body.on && !CALL_AREAS[area]) return { ok: false, error: "차량이 있는 지역을 골라 주세요." };
+        const la = Number(body.lat), ln = Number(body.lng), gps = la > 33 && la < 39.5 && ln > 124 && ln < 132;
+        const old = st.on[myId] || {};
+        st.on[myId] = { on: !!body.on, area: CALL_AREAS[area] ? area : old.area || "", lat: gps ? la : 0, lng: gps ? ln : 0, at: now };
+        if (!body.on) st.reqs.forEach((r)=>{
+          if (r.status === "searching" && r.offerTo === myId) {
+            callLog(st, r, names[myId] + " 회원이 콜 받기를 껐습니다", now);
+            callNextOffer(st, r, names, now);
+          }
+        });
+        ch = true;
+      } else {
+        const r = find(st, body.id);
+        if (!r) return { ok: false, error: "요청을 찾을 수 없습니다." };
+        if (a === "callAccept" || a === "callDecline") {
+          if (r.status !== "searching" || r.offerTo !== myId) {
+            if (ch) await callSave(st);
+            return { ...mePayload(st), ok: false, error: "이미 지나간 콜입니다." };
+          }
+          if (a === "callAccept") {
+            r.assignedTo = myId;
+            r.assignedName = names[myId] || "";
+            r.offerTo = "";
+            r.status = "assigned";
+            callLog(st, r, names[myId] + " 회원이 수락했습니다", now);
+          } else {
+            callLog(st, r, names[myId] + " 회원이 거절했습니다", now);
+            callNextOffer(st, r, names, now);
+          }
+        }
+        if (a === "callStep") {
+          if (r.assignedTo !== myId || !CALL_NEXT[r.status]) return { ok: false, error: "진행할 수 없는 상태입니다." };
+          r.status = CALL_NEXT[r.status];
+          callLog(st, r, names[myId] + " 회원: " + CALL_STEP_TXT[r.status], now);
+        }
+        ch = true;
+      }
+    }
+    if (ch) await callSave(st);
+    return mePayload(st);
+  }
+
+  // ----- 사무국 (관리자, 사무국장·회장·대표) -----
+  if (CALL_OFFICE[a]) {
+    if (!isOffice) return { ok: false, error: "사무국만 볼 수 있습니다." };
+    const st = await callState();
+    let ch = callSweep(st, names, now);
+    if (a === "callPhone") {
+      const f = formOf(body.form, false);
+      if (f.err) return { ok: false, error: f.err };
+      create(st, f.val, "phone");
+      ch = true;
+    } else if (a === "callCfg") {
+      if ([ 1, 3, 5, 10 ].includes(Number(body.offerMin))) st.cfg.offerMin = Number(body.offerMin);
+      if (typeof body.test === "boolean") st.cfg.test = body.test;
+      ch = true;
+    } else if (a !== "callBoard") {
+      const r = find(st, body.id);
+      if (!r) return { ok: false, error: "요청을 찾을 수 없습니다." };
+      const open = r.status !== "done" && r.status !== "cancelled";
+      if (a === "callOffice") {
+        const o = body.office || {};
+        r.office = { death: str(o.death, 40), keep: str(o.keep, 20), park: str(o.park, 20), reg: str(o.reg, 20), note: str(o.note, 300) };
+        callLog(st, r, "사무국이 확인 내용을 입력했습니다", now);
+      }
+      if (a === "callAssign") {
+        const id = String(body.emp || "");
+        if (!names[id]) return { ok: false, error: "배정할 회원을 골라 주세요." };
+        if (r.status !== "searching" && r.status !== "unassigned") return { ok: false, error: "이미 배정되었거나 끝난 요청입니다." };
+        r.assignedTo = id;
+        r.assignedName = names[id];
+        r.offerTo = "";
+        r.status = "assigned";
+        callLog(st, r, "사무국이 " + names[id] + " 회원에게 직접 배정했습니다", now);
+      }
+      if (a === "callRecall") {
+        if (r.status !== "unassigned") return { ok: false, error: "미배정 요청만 다시 보낼 수 있습니다." };
+        r.offered = [];
+        callLog(st, r, "사무국이 콜을 다시 보냈습니다", now);
+        callNextOffer(st, r, names, now);
+      }
+      if (a === "callCancelO") {
+        if (!open) return { ok: false, error: "이미 끝난 요청입니다." };
+        r.status = "cancelled";
+        r.offerTo = "";
+        callLog(st, r, "사무국이 요청을 취소했습니다", now);
+      }
+      ch = true;
+    }
+    if (ch) await callSave(st);
+    return boardPayload(st);
+  }
+  return { ok: false, error: "unknown action" };
+}
+// ============ 콜 연결 끝 ============
 Deno.serve(async (req)=>{
   if (req.method === "OPTIONS") return new Response(null, {
     status: 204,
