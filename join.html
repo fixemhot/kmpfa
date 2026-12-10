@@ -159,10 +159,17 @@ footer a:hover{color:#2A2724}
 <li style="padding:8px 0 9px;border-bottom:1px solid #E2DCD0;line-height:1.45"><b style="display:block;color:#2A2724;margin-bottom:1px">협회 서비스 이용</b><span style="color:#847C71;font-size:.92rem">운영 인력 표준 교육, 안전점검, 작업 장소 협의, 표준 전산 시스템을 이용합니다. 특별운영회원은 이용료를 30% 감면합니다.</span></li>
 <li style="padding:8px 0 9px;border-bottom:1px solid #E2DCD0;line-height:1.45"><b style="display:block;color:#2A2724;margin-bottom:1px">자료실 전체 열람</b><span style="color:#847C71;font-size:.92rem">회원앱 공용 자료실의 모든 자료와 교재 PDF를 볼 수 있습니다. 일반회원은 공개 자료만 봅니다.</span></li>
 </ul>
+<div id="joper" style="margin:14px 0 4px;padding:14px 16px;background:#F7F3EC;border:1px solid #E2DCD0;border-radius:8px">
+<b style="display:block;color:#2A2724;margin-bottom:4px">운영회원 가입 신청 순서</b>
+<span style="display:block;color:#5C544A;font-size:.92rem;line-height:1.6">① 카카오로 간단히 가입 → ② 회원앱에서 서류 제출 → ③ 사무국이 확인한 뒤 운영 권한 부여</span>
+<a href="join.html?type=oper#jtop" id="joperGo" style="display:inline-block;margin-top:10px;color:#fff;background:#7A6247;text-decoration:none;font-weight:600;padding:10px 20px;border-radius:6px">카카오로 운영회원 가입 신청 →</a>
+</div>
 <p style="margin:8px 0 0;font-size:.84rem;color:#847C71;line-height:1.5">운영회원 가입은 사무국(<a href="mailto:fixemhot@gmail.com" style="color:#7A6247">fixemhot@gmail.com</a> · 010-2292-9295)으로 문의해 주세요. 가입비와 회비는 다음 총회에서 회칙으로 확정합니다. 지자체 위탁 운영자는 지방자치단체가 공개 절차로 정합니다.</p>
 </div>
 </div>
 <div>
+<div id="jtop" style="scroll-margin-top:90px"></div>
+<div id="jopernote" style="display:none;margin:0 0 14px;padding:14px 16px;background:#F7F3EC;border:1px solid #C9B79C;border-radius:8px;color:#2A2724;font-size:.95rem;line-height:1.6"><b>운영회원 가입 신청</b><br>먼저 카카오로 간단히 가입한 뒤, 회원앱에서 서류를 제출합니다. 사무국이 서류를 확인하면 화장차를 운영할 수 있는 권한을 드립니다. <a href="join.html" id="jopernot" style="color:#7A6247;white-space:nowrap">일반회원으로 가입하기</a></div>
 <div class="jstart" id="jstart">
 <h2 style="font-family:'Nanum Myeongjo','Batang',serif;font-weight:700;line-height:1.3;margin:0 0 10px;letter-spacing:-.01em;color:#2A2724;font-size:1.35rem">카카오 계정으로 시작합니다</h2>
 <p style="margin:0 0 22px;color:#5C544A;font-size:.97rem;line-height:1.7">아이디와 비밀번호를 따로 만들지 않습니다. 본인 확인은 카카오 로그인으로 하고, 협회는 비밀번호를 보관하지 않습니다. 카카오에서 받는 정보는 닉네임과 이메일뿐이며, 나머지는 다음 화면에서 직접 적습니다.</p>
@@ -203,14 +210,14 @@ footer a:hover{color:#2A2724}
 <label class="chk"><input type="checkbox" id="j_c3"><span><b>소식·교육 안내 수신 동의 (선택)</b><small>문자·이메일로 공청회, 무료 교육, 입법 진행 소식을 받습니다. 언제든 수신을 거부할 수 있습니다.</small></span></label>
 </div>
 <button type="submit" class="btn" id="jbtn">가입 신청</button>
-<p style="margin:14px 0 0;font-size:.86rem;color:#847C71;line-height:1.6">신청하면 바로 일반회원으로 등록되고, 카카오 계정으로 회원앱에 로그인할 수 있습니다. 정정·탈퇴·문의: 사무국 fixemhot@gmail.com</p>
+<p style="margin:14px 0 0;font-size:.86rem;color:#847C71;line-height:1.6" id="jfoot">신청하면 바로 일반회원으로 등록되고, 카카오 계정으로 회원앱에 로그인할 수 있습니다. 정정·탈퇴·문의: 사무국 fixemhot@gmail.com</p>
 </form>
 <div class="jok" id="jok">
 <p style="font-size:2rem;margin:0 0 8px">🐾</p>
 <h2 style="font-family:'Nanum Myeongjo','Batang',serif;font-weight:700;line-height:1.3;margin:0 0 12px;color:#2A2724;font-size:1.5rem">가입해 주셔서 고맙습니다</h2>
 <p style="margin:0 0 6px;color:#2A2724" id="jokmsg">일반회원으로 등록되었습니다.</p>
-<p style="margin:0 0 22px;color:#847C71;font-size:.95rem">회원앱(kmpfa.or.kr/staff)에서 「카카오로 로그인」을 누르면 바로 들어갈 수 있습니다.</p>
-<a href="staff/" style="display:inline-block;color:#fff;background:#7A6247;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:6px">회원앱 열기</a>
+<p style="margin:0 0 22px;color:#847C71;font-size:.95rem" id="jokhow">회원앱(kmpfa.or.kr/staff)에서 「카카오로 로그인」을 누르면 바로 들어갈 수 있습니다.</p>
+<a href="staff/" id="jokgo" style="display:inline-block;color:#fff;background:#7A6247;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:6px">회원앱 열기</a>
 <a href="index.html" style="display:inline-block;margin-left:10px;color:#7A6247">홈으로</a>
 </div>
 </div>
@@ -248,8 +255,22 @@ footer a:hover{color:#2A2724}
     SB.auth.getSession().then(function(r){if(r&&r.data&&r.data.session)showForm(r.data.session);});
     SB.auth.onAuthStateChange(function(ev,sess){if(sess&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION'))showForm(sess);if(ev==='SIGNED_OUT')showStart();});
   }
+  // (12/10) 운영회원 가입 신청: join.html?type=oper 로 들어오면 간단한 가입 → 회원앱에서 서류 제출로 이어진다
+  var OPER=false;try{if(/[?&]type=oper/.test(location.search))sessionStorage.setItem('kmpfa_join','oper');else if(/[?&]type=/.test(location.search))sessionStorage.removeItem('kmpfa_join');OPER=sessionStorage.getItem('kmpfa_join')==='oper';}catch(e){OPER=/[?&]type=oper/.test(location.search);}
+  $('jopernot').addEventListener('click',function(){try{sessionStorage.removeItem('kmpfa_join');}catch(e){}});
+  function goDocs(ev){ev.preventDefault();try{sessionStorage.removeItem('kmpfa_join');sessionStorage.setItem('kmpfa_after','call');}catch(e){}location.href='staff/';}
+  if(OPER){
+    $('jopernote').style.display='block';
+    if(!/#jtop/.test(location.hash))setTimeout(function(){try{$('jtop').scrollIntoView();}catch(e){}},350);
+    f.querySelector('h2').textContent='운영회원 가입 신청 (1단계: 간단 가입)';
+    ['j_gender','j_addr','j_job','j_pet','j_petd','j_mtype'].forEach(function(id){var x=$(id).closest('.fld');if(x)x.style.display='none';});
+    btn.textContent='가입하고 서류 제출하러 가기';
+    $('jfoot').textContent='가입하면 먼저 일반회원으로 등록되고, 서류를 사무국이 확인한 뒤 운영회원으로 바뀝니다. 정정·탈퇴·문의: 사무국 fixemhot@gmail.com';
+    $('jokgo').textContent='서류 제출하러 가기';$('jokgo').addEventListener('click',goDocs);
+    $('jokhow').textContent='아래 단추를 누르면 회원앱의 「운영회원 신청」 화면으로 갑니다. 나중에 다시 오실 때는 회원앱(kmpfa.or.kr/staff)에서 「카카오로 로그인」을 누르면 됩니다.';
+  }
   // 특별회원 선택 시 납부 칸 표시
-  function isSpecial(){return /특별/.test($('j_mtype').value);}
+  function isSpecial(){return !OPER&&/특별/.test($('j_mtype').value);}
   function feeToggle(){$('jfee').classList.toggle('on',isSpecial());}
   $('j_mtype').addEventListener('change',feeToggle);feeToggle();
   (function(){var a=$('jacct');if(a.dataset.no){$('jacct_t').innerHTML='입금 계좌: <b>'+a.dataset.bank+' '+a.dataset.no+'</b> (예금주 '+a.dataset.holder+') <button type="button" class="cp" id="jcp">계좌 복사</button>';$('jcp').addEventListener('click',function(){try{navigator.clipboard.writeText(a.dataset.no);this.textContent='복사됨';}catch(e){}});}})();
@@ -262,14 +283,15 @@ footer a:hover{color:#2A2724}
     if(digits.length<10||!/^01/.test(digits))return fail('휴대전화 번호를 확인해 주세요.');
     var em=$('j_email').value.trim();if(em&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em))return fail('이메일 형식을 확인해 주세요.');
     if(!$('j_c1').checked||!$('j_c2').checked)return fail('개인정보 수집·이용과 회칙 준수에 동의해야 가입할 수 있습니다.');
-    var form={name:name,phone:digits,email:em,gender:$('j_gender').value,addr:$('j_addr').value.trim(),job:$('j_job').value.trim(),pet:$('j_pet').value,petd:$('j_petd').value.trim(),mtype:isSpecial()?'특별회원':'일반회원',fee:isSpecial()?{plan:'연납',amount:300000,depositor:$('j_dep').value.trim()}:null,website:$('j_web').value,consent:{privacy:true,rules:true,notice:$('j_c3').checked}};
+    var form={name:name,phone:digits,email:em,gender:$('j_gender').value,addr:$('j_addr').value.trim(),job:$('j_job').value.trim(),pet:$('j_pet').value,petd:$('j_petd').value.trim(),mtype:isSpecial()?'특별회원':'일반회원',fee:isSpecial()?{plan:'연납',amount:300000,depositor:$('j_dep').value.trim()}:null,website:$('j_web').value,oper:OPER,consent:{privacy:true,rules:true,notice:$('j_c3').checked}};
     btn.disabled=true;btn.textContent='신청 중…';
     fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'join',form:form,sbtk:SESSION.access_token})}).then(function(r){return r.json();}).then(function(j){
-      if(!j||!j.ok){btn.disabled=false;btn.textContent='가입 신청';if(j&&j.auth){SB&&SB.auth.signOut();showStart();return fail(j.error,$('jerr0'));}return fail((j&&j.error)||'잠시 후 다시 시도해 주세요.');}
+      if(!j||!j.ok){btn.disabled=false;btn.textContent=OPER?'가입하고 서류 제출하러 가기':'가입 신청';if(j&&j.auth){SB&&SB.auth.signOut();showStart();return fail(j.error,$('jerr0'));}return fail((j&&j.error)||'잠시 후 다시 시도해 주세요.');}
       if(j.dup)$('jokmsg').textContent='이 카카오 계정은 이미 '+(j.name?j.name+' 님으로 ':'')+'등록되어 있어 새로 등록하지 않았습니다. 회원앱에서 카카오로 로그인하시면 됩니다.';
       if(!j.dup&&isSpecial()){var a=$('jacct');$('jokmsg').innerHTML='특별회원으로 신청되었습니다. 연회비 <b>300,000원</b>을 '+(a.dataset.no?('<b>'+a.dataset.bank+' '+a.dataset.no+'</b> (예금주 '+a.dataset.holder+')로 '):'사무국이 안내하는 계좌로 ')+'보내 주시면 확인 후 특별회원으로 전환됩니다.';}
+      if(OPER){$('jokmsg').textContent=j.dup?'이 카카오 계정은 이미 '+(j.name?j.name+' 님으로 ':'')+'가입되어 있습니다. 이어서 운영회원 서류를 제출해 주세요.':'가입되었습니다. 이어서 운영회원 서류를 제출해 주세요.';$('jopernote').style.display='none';}
       f.style.display='none';$('jok').style.display='block';window.scrollTo({top:0,behavior:'smooth'});
-    }).catch(function(){btn.disabled=false;btn.textContent='가입 신청';fail('연결에 실패했습니다. 잠시 후 다시 시도해 주세요.');});
+    }).catch(function(){btn.disabled=false;btn.textContent=OPER?'가입하고 서류 제출하러 가기':'가입 신청';fail('연결에 실패했습니다. 잠시 후 다시 시도해 주세요.');});
   });
 })();
 </script>
