@@ -10,8 +10,22 @@
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700;800&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
 <link href="../css/call.css" rel="stylesheet"/>
+<link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet"/>
 <style>
 :focus-visible{outline:2px solid #7A6247;outline-offset:3px}
+/* 지도 (오픈스트리트맵) */
+.cmap{height:260px;border:1px solid #E2DCD0;border-radius:12px;overflow:hidden;background:#EFEAE0;position:relative;z-index:0;isolation:isolate}
+.cmap.big{height:360px}
+.mk{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:#2F6B4F;color:#fff;font-size:13px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.mk.busy{background:#8A5200}
+.mk.rough{border-style:dashed}
+.mk.req{width:22px;height:22px;border-radius:50%;background:#2F6B4F}
+.mk.req.warn{background:#C77D00}
+.mk.req.crit{background:#A03A2E}
+.mk.dest{width:22px;height:22px;border-radius:50%;background:#A03A2E}
+.leaflet-tooltip{font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:12px;font-weight:500;padding:2px 7px}
+.maplegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8rem;color:#6B6359}
+.maplegend i{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:-1px;border-radius:3px}
 /* 회원앱과 같은 아래 메뉴 줄 (관리자·임원) */
 .appnav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;background:#fff;border-top:1px solid #E4E1D6;display:flex;z-index:40}
 .appnav[hidden]{display:none}
@@ -31,10 +45,19 @@
     <button type="button" role="tab" data-tab="o" aria-selected="false">사무국 관제</button>
   </div>
   <div class="panel" id="mPanel" style="max-width:560px;width:100%;margin:0 auto"><div id="mBody"><p class="muted">불러오는 중입니다.</p></div></div>
-  <div class="panel" id="oPanel" hidden><div id="oBody"></div></div>
+  <div class="panel" id="oPanel" hidden><div>
+    <div id="oStats"></div>
+    <div class="sect" id="oMapWrap" hidden>
+      <div class="btns" style="justify-content:space-between"><h3>차량과 요청 위치</h3><button class="btn sm" type="button" id="oMapFit">지도 맞추기</button></div>
+      <div id="oMap" class="cmap big"></div>
+      <div class="maplegend"><span><i style="background:#2F6B4F"></i>대기 차량</span><span><i style="background:#8A5200"></i>진행 중 차량</span><span><i style="background:#C77D00;border-radius:50%"></i>담당 찾는 요청</span><span><i style="background:#2F6B4F;border-radius:50%"></i>배정된 요청</span><span><i style="background:#A03A2E;border-radius:50%"></i>미배정 요청</span><span>점선 테두리 차량은 현재 위치가 아니라 고른 지역 기준입니다</span></div>
+    </div>
+    <div id="oBody"></div>
+  </div></div>
 </div>
 </main>
 <nav class="appnav" id="appnav" aria-label="회원앱 메뉴" hidden></nav>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../call-areas.js"></script>
 <script>
 (function(){
@@ -43,7 +66,7 @@
   var AREAS = window.CALL_AREAS, ETC = window.CALL_ETC;
   var SESS = null;
   try { SESS = JSON.parse(localStorage.getItem('fc_sess') || 'null'); } catch(e){ SESS = null; }
-  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null };
+  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null, posAt:0, posErr:'' };
   try { S.area = localStorage.getItem('kmpfa_call_area') || ''; } catch(e){}
 
   function $(s){ return document.querySelector(s); }
@@ -105,6 +128,25 @@
     } catch(e){}
   }
 
+  /* ---------- 회원: 현재 위치 자동 전송 (콜 받기를 켰거나 이동 중일 때) ---------- */
+  var W = { id:null, lat:0, lng:0, sentAt:0 };
+  function meters(a,b,c,d){ var rad=Math.PI/180, x=(d-b)*rad*Math.cos((a+c)/2*rad), y=(c-a)*rad; return Math.sqrt(x*x+y*y)*6371000; }
+  function track(on){
+    if (!navigator.geolocation) return;
+    if (on && W.id==null){
+      W.id = navigator.geolocation.watchPosition(function(p){
+        var la=p.coords.latitude, ln=p.coords.longitude, now=Date.now();
+        if (now-W.sentAt < 10000) return;                                    // 10초에 한 번까지만
+        if (W.sentAt && meters(la,ln,W.lat,W.lng) < 15 && now-W.sentAt < 60000) return; // 서 있으면 1분에 한 번
+        W.lat=la; W.lng=ln; W.sentAt=now;
+        post({action:'callPos', lat:la, lng:ln}).then(function(r){ if (r && r.ok){ S.posAt=Date.now(); S.posErr=''; } }).catch(function(){});
+      }, function(){ S.posErr='이 기기의 위치를 가져오지 못했습니다. 브라우저에서 위치 사용을 허용해 주세요.'; },
+      {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
+    }
+    if (!on && W.id!=null){ navigator.geolocation.clearWatch(W.id); W.id=null; W.sentAt=0; S.posAt=0; }
+  }
+  function hms(t){ var d=new Date(t); return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
+
   /* ---------- 회원: 콜 수신 ---------- */
   function callCard(r){
     return '<div class="card call"><div class="top"><span class="big">'+esc(r.area)+'</span><span class="pill warn">남은 시간 <span class="timer" data-ends="'+r.offerEnds+'"></span></span></div>'+
@@ -124,6 +166,7 @@
     h += hasO ? '<dl class="kv">'+(o.death?'<dt>사망 시각</dt><dd>'+esc(o.death)+'</dd>':'')+(o.keep?'<dt>보관 상태</dt><dd>'+esc(o.keep)+'</dd>':'')+(o.park?'<dt>주차·진입</dt><dd>'+esc(o.park)+'</dd>':'')+(o.reg?'<dt>동물등록</dt><dd>'+esc(o.reg)+'</dd>':'')+(o.note?'<dt>메모</dt><dd>'+esc(o.note)+'</dd>':'')+'</dl>'
               : '<p class="small muted">아직 입력되지 않았습니다. 사무국이 보호자와 통화한 뒤 채웁니다.</p>';
     h += '</div>';
+    if (r.status==='enroute') h += '<div class="note">이동하는 동안 보호자 화면의 지도에 차량 위치가 보입니다. <b>이 화면을 켜 두어야</b> 위치가 전송되고, 내비 앱으로 바꾸면 전송이 멈춥니다.</div>';
     if (NEXT[r.status]) h += '<button class="btn primary big" type="button" data-act="m-step" data-id="'+esc(r.id)+'">'+NEXT[r.status]+'</button>';
     return h + '</div>';
   }
@@ -137,7 +180,7 @@
     if (!me){ keep(box, h+'<p class="muted">관리자 계정은 콜을 받지 않습니다. 위의 「사무국 관제」를 눌러 주세요.</p></div>'); return; }
     if (!me.can){ keep(box, h+'<h1>콜 수신</h1><p>콜은 운영회원과 임원만 받을 수 있습니다. 운영회원 가입은 사무국에 문의해 주세요.</p></div>'); return; }
     var cls = me.state==='대기' ? 'ok' : (me.state==='진행 중' ? 'warn' : 'off');
-    h += '<div class="me"><div><div class="who">'+esc(me.name)+' <span class="pill '+cls+'">'+esc(me.state)+'</span></div><div class="small muted">'+(me.on ? '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)) : '콜 받기를 켜면 가까운 요청이 들어옵니다')+'</div></div>'+
+    h += '<div class="me"><div><div class="who">'+esc(me.name)+' <span class="pill '+cls+'">'+esc(me.state)+'</span></div><div class="small muted">'+(W.id!=null ? (S.posAt ? '현재 위치를 보내는 중 · 마지막 '+hms(S.posAt) : (S.posErr ? esc(S.posErr) : '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)))) : (me.on ? '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)) : '콜 받기를 켜면 가까운 요청이 들어옵니다'))+'</div></div>'+
       '<button class="switch" type="button" role="switch" aria-checked="'+me.on+'" data-act="m-toggle"><span>콜 받기</span><span class="track"></span></button></div>';
     h += '<div class="field"><label for="m-area">차량이 있는 지역</label><select id="m-area">'+areaOpts(me.area || S.area, false)+'</select>'+
       '<span class="hint">콜 받기를 켤 때 이 기기의 현재 위치를 함께 보냅니다. 위치를 허용하지 않으면 고른 지역을 기준으로 가까운 순서를 정합니다.</span></div>';
@@ -165,6 +208,7 @@
       if (fresh && !S.first) beep();
       S.first = false;
       wake(!!(d.me && d.me.on));
+      track(!!(d.me && d.me.can && (d.me.on || (d.jobs||[]).some(function(j){ return j.status==='enroute'; }))));
       $('#tabs').hidden = !(d.office && d.me);
       if (d.office && !d.me && S.tab!=='o') setTab('o');
       $('#testbar').hidden = !(d.cfg && d.cfg.test);
@@ -230,15 +274,17 @@
   function renderOffice(){
     var b = S.board, box = $('#oBody');
     if (!b){ box.innerHTML = '<p class="muted">'+(S.oErr ? esc(S.oErr) : '불러오는 중입니다.')+'</p>'; return; }
+    officeMap(b);
     var on = b.vehicles.filter(function(v){ return v.state!=='꺼짐'; }).length;
     var prog = b.reqs.filter(function(r){ return ['assigned','enroute','arrived','service'].indexOf(r.status)>=0; }).length;
     var srch = b.reqs.filter(function(r){ return r.status==='searching'; }).length;
     var un = b.reqs.filter(function(r){ return r.status==='unassigned'; }).length;
-    var h = '<div class="stack"><div class="stats">'+
+    $('#oStats').innerHTML = '<div class="stats">'+
       '<div class="stat"><div class="n">'+on+'<span class="small muted"> / '+b.vehicles.length+'</span></div><div class="l">콜 받는 회원</div></div>'+
       '<div class="stat"><div class="n">'+prog+'</div><div class="l">배정되어 진행 중</div></div>'+
       '<div class="stat"><div class="n">'+srch+'</div><div class="l">담당 찾는 중</div></div>'+
       '<div class="stat'+(un?' alert':'')+'"><div class="n">'+un+'</div><div class="l">미배정 (확인 필요)</div></div></div>';
+    var h = '<div class="stack">';
     if (S.oErr) h += '<p class="err" role="alert">'+esc(S.oErr)+'</p>';
     h += '<div class="sect"><div class="btns" style="justify-content:space-between"><h3>요청 목록</h3>'+(S.oPhone ? '' : '<button class="btn sm" type="button" data-act="o-phone">전화 요청 입력</button>')+'</div>';
     if (S.oPhone) h += phoneForm();
@@ -252,6 +298,45 @@
       '<label class="check" for="o-test" style="margin-left:8px"><input type="checkbox" id="o-test" data-fresh="1"'+(b.cfg.test?' checked':'')+'><span>시험 운영 안내 띠 보이기</span></label></div></div>';
     h += '<div class="sect"><h3>기록</h3><ul class="log">'+b.log.map(function(e){ return '<li><time>'+hm(e.t)+'</time><b>'+esc(e.id)+'</b> '+esc(e.text)+'</li>'; }).join('')+'</ul></div></div>';
     keep(box, h);
+  }
+  /* ---------- 관제 지도 ---------- */
+  var OM = { map:null, marks:{}, lines:null, fitted:false };
+  function officeMap(b){
+    var wrap=$('#oMapWrap');
+    if (!window.L){ wrap.hidden=true; return; }
+    wrap.hidden=false;
+    if (!OM.map){
+      OM.map = L.map('oMap', {scrollWheelZoom:false}).setView([37.55,126.99], 10);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(OM.map);
+      OM.lines = L.layerGroup().addTo(OM.map);
+    }
+    OM.map.invalidateSize();
+    var want = {}, pts = [], vpos = {};
+    b.vehicles.forEach(function(v){
+      if (!v.pos) return;
+      vpos[v.id]=v.pos; pts.push(v.pos);
+      want['v'+v.id] = {pos:v.pos, cls:'mk'+(v.state==='진행 중'?' busy':'')+(v.gps?'':' rough'), txt:'차', size:30, tip:v.name+(v.gps && v.pat ? ' · '+hm(v.pat) : ''), z:1000};
+    });
+    OM.lines.clearLayers();
+    b.reqs.forEach(function(r){
+      if (r.status==='done' || r.status==='cancelled' || !r.pos) return;
+      pts.push(r.pos);
+      want['r'+r.id] = {pos:r.pos, cls:'mk req'+(r.status==='unassigned'?' crit':(r.status==='searching'?' warn':'')), txt:'', size:22, tip:r.id+(r.exact?'':' (지역 기준)'), z:0};
+      var to = r.assignedTo || r.offerTo;
+      if (to && vpos[to]) L.polyline([vpos[to], r.pos], {color: r.assignedTo ? '#2F6B4F' : '#C77D00', weight:2, dashArray: r.assignedTo ? null : '5 6'}).addTo(OM.lines);
+    });
+    Object.keys(OM.marks).forEach(function(k){ if (!want[k]){ OM.marks[k].remove(); delete OM.marks[k]; } });
+    Object.keys(want).forEach(function(k){
+      var w = want[k], icon = L.divIcon({className:'', html:'<div class="'+w.cls+'">'+w.txt+'</div>', iconSize:[w.size,w.size], iconAnchor:[w.size/2,w.size/2]});
+      if (!OM.marks[k]) OM.marks[k] = L.marker(w.pos, {icon:icon, zIndexOffset:w.z}).addTo(OM.map).bindTooltip(esc(w.tip), {permanent:true, direction:'top', offset:[0,-w.size/2-2]});
+      else { OM.marks[k].setLatLng(w.pos); OM.marks[k].setIcon(icon); OM.marks[k].setTooltipContent(esc(w.tip)); }
+    });
+    OM.pts = pts;
+    if (!OM.fitted && pts.length){ OM.fitted=true; officeFit(); }
+  }
+  function officeFit(){
+    if (!OM.map || !OM.pts || !OM.pts.length) return;
+    if (OM.pts.length===1) OM.map.setView(OM.pts[0], 13); else OM.map.fitBounds(OM.pts, {padding:[45,45], maxZoom:15});
   }
   function gotBoard(d){
     if (!d) return;
@@ -321,6 +406,7 @@
         break;
     }
   });
+  $('#oMapFit').addEventListener('click', officeFit);
   document.addEventListener('change', function(ev){
     if (ev.target.id==='o-min') act({action:'callCfg', offerMin:+ev.target.value}, true);
     if (ev.target.id==='o-test') act({action:'callCfg', test:ev.target.checked}, true);
