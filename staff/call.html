@@ -32,6 +32,20 @@
 .appnav button{flex:1;min-width:0;border:none;background:none;padding:11px 0 14px;cursor:pointer;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;color:#A5A29A;font-size:11px;font-weight:600;line-height:1.3}
 .appnav button.on{color:#2A2724}
 .appnav .navic{font-size:19px}
+.appnav a{flex:1;min-width:0;padding:11px 0 14px;display:flex;flex-direction:column;align-items:center;gap:3px;color:#A5A29A;font-size:11px;font-weight:600;line-height:1.3;text-decoration:none}
+.bseg{display:flex;gap:6px}
+.bseg button{flex:1;padding:10px 6px;border:1px solid #D6CEC0;border-radius:10px;background:#fff;cursor:pointer;font:inherit;font-size:.95rem;color:#2A2724}
+.bseg button[aria-pressed="true"]{background:#EFE8DC;border-color:#7A6247;color:#5E4A34;font-weight:700}
+.bmonth{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bmonth b{font-size:1.05rem}
+.amt{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.amt.in{color:#2F6B4F}.amt.out{color:#A03A2E}
+.bline{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.btable{width:100%;border-collapse:collapse;font-size:.9rem}
+.btable th,.btable td{padding:8px 6px;border-bottom:1px solid #E2DCD0;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.btable th{font-weight:500;color:#6B6359;font-size:.82rem}
+.btable th:first-child,.btable td:first-child{text-align:left;white-space:normal}
+.btable tr.tot td{font-weight:700;border-bottom:0}
 @media (min-width:520px){.appnav{border:1px solid #E4E1D6;border-bottom:0;border-radius:14px 14px 0 0}}
 </style>
 </head>
@@ -66,7 +80,7 @@
   var AREAS = window.CALL_AREAS, ETC = window.CALL_ETC;
   var SESS = null;
   try { SESS = JSON.parse(localStorage.getItem('fc_sess') || 'null'); } catch(e){ SESS = null; }
-  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null, posAt:0, posErr:'', vehEdit:false, upMsg:'', oAskRevoke:null, oRej:null };
+  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null, posAt:0, posErr:'', vehEdit:false, upMsg:'', oAskRevoke:null, oRej:null, mtab:'call', bk:null, bym:'', bkind:'in', bErr:'', bMsg:'', bDel:null, bPre:'', ob:null, obEmp:'', obTick:0 };
   try { S.area = localStorage.getItem('kmpfa_call_area') || ''; } catch(e){}
 
   function $(s){ return document.querySelector(s); }
@@ -214,6 +228,117 @@
     S.busy = true; S.err = ''; next();
   }
 
+  /* ---------- 운영회원 장부: 입력(수입·지출) · 내역 · 결산 ---------- */
+  var TEL = '01022929295';   // 콜센터(사무국) 전화
+  function won(n){ return Number(n||0).toLocaleString('ko-KR')+'원'; }
+  function ymText(ym){ return ym.slice(0,4)+'년 '+Number(ym.slice(5))+'월'; }
+  function ymShift(ym, k){ var y=+ym.slice(0,4), m=+ym.slice(5)+k; if (m<1){ y--; m=12; } if (m>12){ y++; m=1; } return y+'-'+pad(m); }
+  function monthNav(ym, cur, p){
+    return '<div class="bmonth"><button class="btn sm" type="button" data-act="'+p+'-prev"'+(ym<='2026-01' ? ' disabled' : '')+'>‹ 이전 달</button><b>'+ymText(ym)+'</b>'+
+      '<button class="btn sm" type="button" data-act="'+p+'-next"'+(ym>=cur ? ' disabled' : '')+'>다음 달 ›</button></div>';
+  }
+  function bookItem(x, canDel){
+    var isIn = x.kind==='in', sub = isIn ? [x.method, x.req ? x.req+' '+x.reqText : ''] : [x.cat];
+    var h = '<div class="card" style="gap:6px;padding:12px"><div class="bline"><span style="min-width:0"><b>'+Number(x.date.slice(5,7))+'/'+Number(x.date.slice(8))+'</b> <span class="pill '+(isIn ? 'ok' : 'crit')+'">'+(isIn ? '수입' : '지출')+'</span> <span class="small muted">'+esc(sub.filter(Boolean).join(' · '))+'</span></span>'+
+      '<span class="amt '+(isIn ? 'in' : 'out')+'">'+(isIn ? '+' : '−')+won(x.amount)+'</span></div>';
+    if (x.memo) h += '<div class="small">'+esc(x.memo)+'</div>';
+    if (x.file || canDel){
+      h += '<div class="bline">'+(x.file ? '<a class="small" href="'+esc(x.file.url)+'" target="_blank" rel="noopener" style="color:#5E4A34">영수증 보기</a>' : '<span></span>');
+      if (canDel) h += S.bDel===x.id ? '<span class="inline"><button class="btn sm danger" type="button" data-act="b-del-yes" data-id="'+esc(x.id)+'">지우기</button><button class="btn sm" type="button" data-act="b-del-no">돌아가기</button></span>' : '<button class="btn sm quiet danger" type="button" data-act="b-del" data-id="'+esc(x.id)+'">지우기</button>';
+      h += '</div>';
+    }
+    return h+'</div>';
+  }
+  function sumHtml(s){
+    var h = '<div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat"><div class="n amt in" style="font-size:1.25rem">'+won(s.inAmt)+'</div><div class="l">수입 '+s.inN+'건</div></div>'+
+      '<div class="stat"><div class="n amt out" style="font-size:1.25rem">'+won(s.outAmt)+'</div><div class="l">지출 '+s.outN+'건</div></div>'+
+      '<div class="stat" style="grid-column:1/-1"><div class="n" style="font-size:1.4rem">'+(s.net<0 ? '−'+won(-s.net) : won(s.net))+'</div><div class="l">남은 금액 (수입 − 지출)</div></div></div>';
+    function part(title, o){
+      var ks = Object.keys(o); if (!ks.length) return '';
+      return '<div class="sect"><h3>'+title+'</h3><table class="btable"><tbody>'+ks.map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+won(o[k])+'</td></tr>'; }).join('')+'</tbody></table></div>';
+    }
+    return h+part('결제 방법별 수입', s.byMethod)+part('항목별 지출', s.byCat);
+  }
+  function todoNote(bk){
+    if (!bk.todo.length) return '';
+    return '<div class="note warn"><b>수입을 아직 적지 않은 마친 콜이 '+bk.todo.length+'건</b> 있습니다.<div class="btns" style="margin-top:6px">'+bk.todo.slice(0,5).map(function(t){ return '<button class="btn sm" type="button" data-act="b-todo" data-id="'+esc(t.id)+'">'+esc(t.id)+' '+esc(t.area)+' 적기</button>'; }).join('')+'</div></div>';
+  }
+  function bookHtml(){
+    var bk = S.bk, tab = S.mtab, title = tab==='in' ? '입력' : (tab==='list' ? '내역' : '결산');
+    var h = '<h1>'+title+'</h1>';
+    if (!bk) return h+(S.bErr ? '<p class="err" role="alert">'+esc(S.bErr)+'</p>' : '<p class="muted">불러오는 중입니다.</p>');
+    var cur = bk.today.slice(0,7);
+    if (tab==='in'){
+      var isIn = S.bkind==='in';
+      h += '<div class="bseg" role="group" aria-label="수입과 지출"><button type="button" data-act="b-kind" data-id="in" aria-pressed="'+isIn+'">수입 (콜 요금)</button><button type="button" data-act="b-kind" data-id="out" aria-pressed="'+!isIn+'">지출</button></div>';
+      if (S.bMsg) h += '<div class="note ok">'+esc(S.bMsg)+'</div>';
+      h += '<div class="row2"><div class="field"><label for="b-date">날짜</label><input id="b-date" type="date" min="2026-01-01" max="'+bk.today+'" value="'+bk.today+'"></div>'+
+        '<div class="field"><label for="b-amt">금액 (원)</label><input id="b-amt" type="text" inputmode="numeric" autocomplete="off" placeholder="예) 350,000"></div></div>';
+      if (isIn){
+        h += '<div class="field"><label for="b-method">결제 방법</label><select id="b-method">'+bk.methods.map(function(m){ return '<option>'+esc(m)+'</option>'; }).join('')+'</select></div>';
+        h += '<div class="field"><label for="b-req">어느 콜의 요금인가요</label><select id="b-req"><option value="">콜과 상관없는 수입</option>'+bk.todo.map(function(t){ return '<option value="'+esc(t.id)+'"'+(S.bPre===t.id ? ' selected' : '')+'>'+esc(t.id)+' · '+esc([t.area, t.pet, t.size].filter(Boolean).join(' · '))+(t.doneAt ? ' ('+dt(t.doneAt)+' 마침)' : '')+'</option>'; }).join('')+'</select>'+
+          '<span class="hint">'+(bk.todo.length ? '마친 콜 가운데 아직 수입을 적지 않은 것만 나옵니다.' : '수입을 적지 않은 마친 콜이 없습니다.')+'</span></div>';
+      } else {
+        h += '<div class="field"><label for="b-cat">지출 항목</label><select id="b-cat">'+bk.cats.map(function(m){ return '<option>'+esc(m)+'</option>'; }).join('')+'</select></div>';
+        h += '<div class="field"><label for="b-file">영수증 사진 <span class="muted">(선택)</span></label><input id="b-file" type="file" accept="image/*,application/pdf"><span class="hint">사진이나 PDF 한 개. 사진은 줄여서 올립니다.</span></div>';
+      }
+      h += '<div class="field"><label for="b-memo">메모 <span class="muted">(선택)</span></label><input id="b-memo" type="text" maxlength="100" autocomplete="off"></div>';
+      if (S.bErr) h += '<p class="err" role="alert">'+esc(S.bErr)+'</p>';
+      h += '<button class="btn primary big" type="button" data-act="b-save">'+(isIn ? '수입 저장' : '지출 저장')+'</button>';
+      h += '<p class="small muted">적은 내용은 「내역」과 「결산」에 모입니다. 협회 사무국도 이 장부를 봅니다.</p>';
+      return h;
+    }
+    h += monthNav(bk.ym, cur, 'b');
+    if (S.bErr) h += '<p class="err" role="alert">'+esc(S.bErr)+'</p>';
+    if (tab==='list'){
+      h += todoNote(bk);
+      h += bk.items.length ? bk.items.map(function(x){ return bookItem(x, true); }).join('') : '<div class="empty">이 달에 적은 내역이 없습니다.</div>';
+      if (bk.items.length) h += '<p class="small muted">수입 '+won(bk.sum.inAmt)+' · 지출 '+won(bk.sum.outAmt)+'</p>';
+    } else {
+      h += sumHtml(bk.sum)+todoNote(bk);
+      h += '<p class="small muted">내가 「입력」에 적은 수입과 지출을 달마다 더한 것입니다. 협회 사무국도 이 결산을 봅니다.</p>';
+    }
+    return h;
+  }
+  function gotBook(d){
+    if (!d) return;
+    if (d.auth){ SESS=null; S.me=null; renderAll(); return; }
+    if (d.items){ S.bk = d; S.bym = d.ym; }
+    S.bErr = d.ok ? '' : (d.error || '불러오지 못했습니다.');
+    renderAll();
+  }
+  function loadBook(ym){ return post({action:'callBook', ym: ym || S.bym || ''}).then(gotBook).catch(function(){ S.bErr='연결이 고르지 않습니다. 잠시 뒤 다시 눌러 주세요.'; renderAll(); }); }
+  function saveBook(btn){
+    function v(id){ var e=document.getElementById(id); return e ? e.value.trim() : ''; }
+    var isIn = S.bkind==='in', p = {action:'callBookAdd', kind:S.bkind, date:v('b-date'), amount:v('b-amt').replace(/[^0-9]/g,''), memo:v('b-memo'), ym:S.bym};
+    if (!p.amount){ S.bErr='금액을 적어 주세요.'; S.bMsg=''; renderAll(); return; }
+    if (isIn){ p.method = v('b-method'); p.req = v('b-req'); } else p.cat = v('b-cat');
+    var fe = document.getElementById('b-file'), f = !isIn && fe && fe.files && fe.files[0];
+    if (f && f.size > 6*1024*1024 && !/^image\//.test(f.type)){ S.bErr='영수증 파일이 6MB를 넘습니다.'; renderAll(); return; }
+    btn.disabled = true; S.busy = true; S.bErr=''; S.bMsg='';
+    (f ? readFile(f) : Promise.resolve(null)).then(function(x){ if (x) p.file = x; return post(p); }).then(function(d){
+      S.busy = false;
+      if (d && d.ok){
+        ['b-amt','b-memo','b-file'].forEach(function(id){ var e=document.getElementById(id); if (e) e.value=''; });
+        S.bPre=''; S.bMsg = (isIn ? '수입 ' : '지출 ')+won(p.amount)+'을 저장했습니다.';
+        if (d.ym !== p.date.slice(0,7)){ S.bk = d; return loadBook(p.date.slice(0,7)); }
+      }
+      gotBook(d);
+    }).catch(function(){ S.busy=false; S.bErr='저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요.'; renderAll(); });
+  }
+  // 운영회원 아래 메뉴: 콜 받기 · 입력 · 내역 · 결산 · 콜센터
+  function opNav(){
+    var nav = $('#appnav'); if (!nav || !SESS || SESS.role!=='staff') return;
+    var me = S.me && S.me.me, show = !!(me && me.can && !me.officer);
+    if (!show){ if (nav.getAttribute('data-op')){ nav.hidden = true; nav.removeAttribute('data-op'); nav.innerHTML=''; } S.mtab='call'; return; }
+    if (nav.getAttribute('data-op')===S.mtab) return;
+    var items = [['call','🚐','콜 받기'],['in','📷','입력'],['list','📋','내역'],['sum','🧾','결산']];
+    nav.setAttribute('aria-label','운영회원 메뉴');
+    nav.innerHTML = items.map(function(x){ return '<button type="button" data-mt="'+x[0]+'"'+(x[0]===S.mtab ? ' class="on" aria-current="page"' : '')+'><span class="navic">'+x[1]+'</span>'+x[2]+'</button>'; }).join('')+
+      '<a href="tel:'+TEL+'" aria-label="콜센터 연락하기 (전화 걸기)"><span class="navic">📞</span>콜센터</a>';
+    nav.setAttribute('data-op', S.mtab); nav.hidden = false;
+  }
+
   /* ---------- 회원: 콜 수신 ---------- */
   function callCard(r){
     return '<div class="card call"><div class="top"><span class="big">'+esc(r.area)+'</span><span class="pill warn">남은 시간 <span class="timer" data-ends="'+r.offerEnds+'"></span></span></div>'+
@@ -246,6 +371,7 @@
     var me = d.me, h = '<div class="stack">';
     if (!me){ keep(box, h+'<p class="muted">관리자 계정은 콜을 받지 않습니다. 위의 「사무국 관제」를 눌러 주세요.</p></div>'); return; }
     if (!me.can){ keep(box, h+applyHtml(d)+'</div>'); return; }
+    if (!me.officer && S.mtab!=='call'){ keep(box, h+bookHtml()+'</div>'); return; }
     var cls = me.state==='대기' ? 'ok' : (me.state==='진행 중' ? 'warn' : 'off');
     h += '<div class="me"><div><div class="who">'+(me.officer ? esc(me.name) : esc(me.area || S.area || '지역 미정')+' / '+esc(me.name)+'님 차량')+' <span class="pill '+cls+'">'+esc(me.state)+'</span></div><div class="small muted">'+(W.id!=null ? (S.posAt ? '현재 위치를 보내는 중 · 마지막 '+hms(S.posAt) : (S.posErr ? esc(S.posErr) : '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)))) : (me.on ? '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)) : '콜 받기를 켜면 가까운 요청이 들어옵니다'))+'</div></div>'+
       '<button class="switch" type="button" role="switch" aria-checked="'+me.on+'" data-act="m-toggle"><span>콜 받기</span><span class="track"></span></button></div>';
@@ -397,6 +523,7 @@
       var rv = v.officer ? '' : (S.oAskRevoke===v.id ? '<span class="inline"><button class="btn sm danger" type="button" data-act="o-revoke-yes" data-id="'+esc(v.id)+'">회수하기</button><button class="btn sm" type="button" data-act="o-revoke-no">돌아가기</button></span>' : '<button class="btn sm quiet danger" type="button" data-act="o-revoke" data-id="'+esc(v.id)+'">운영 권한 회수</button>');
       return '<li'+(!v.officer && v.plate && !v.vehOk ? ' style="border-color:#C77D00"' : '')+'><span style="min-width:0">'+esc(v.name)+'<span class="sub"> '+esc(v.role)+(v.area ? ' · '+esc(v.area) : '')+(v.gps ? ' · 현재 위치' : '')+'</span><span class="sub" style="display:block">'+car+'</span></span><span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none"><span class="pill '+cls+'">'+esc(v.state)+'</span>'+btn+rv+'</span></li>';
     }).join('')+'</ul></div>';
+    h += officeBook();
     h += '<div class="sect"><h3>설정</h3><div class="inline"><label for="o-min" class="small">수락 제한 시간</label><select id="o-min" data-fresh="1" style="flex:0 0 auto">'+[1,3,5,10].map(function(n){ return '<option value="'+n+'"'+(n===b.cfg.offerMin?' selected':'')+'>'+n+'분</option>'; }).join('')+'</select>'+
       '<label class="check" for="o-test" style="margin-left:8px"><input type="checkbox" id="o-test" data-fresh="1"'+(b.cfg.test?' checked':'')+'><span>시험 운영 안내 띠 보이기</span></label></div></div>';
     h += '<div class="sect"><h3>기록</h3><ul class="log">'+b.log.map(function(e){ return '<li><time>'+hm(e.t)+'</time><b>'+esc(e.id)+'</b> '+esc(e.text)+'</li>'; }).join('')+'</ul></div></div>';
@@ -441,6 +568,29 @@
     if (!OM.map || !OM.pts || !OM.pts.length) return;
     if (OM.pts.length===1) OM.map.setView(OM.pts[0], 13); else OM.map.fitBounds(OM.pts, {padding:[45,45], maxZoom:15});
   }
+  function officeBook(){
+    var ob = S.ob, h = '<div class="sect"><h3>운영회원 결산 (운영회원이 적은 수입·지출)</h3>';
+    if (!ob) return h+'<div class="empty">불러오는 중입니다.</div></div>';
+    h += '<div class="form">'+monthNav(ob.ym, ob.cur, 'ob');
+    if (!ob.rows.length) h += '<div class="empty">이 달에 운영회원이 적은 내역이 없습니다.</div>';
+    else {
+      h += '<div style="overflow-x:auto"><table class="btable"><thead><tr><th>운영회원</th><th>수입</th><th>지출</th><th>남은 금액</th><th></th></tr></thead><tbody>'+ob.rows.map(function(r){
+        return '<tr><td>'+esc(r.name)+'</td><td>'+won(r.inAmt)+' <span class="muted">('+r.inN+'건)</span></td><td>'+won(r.outAmt)+' <span class="muted">('+r.outN+'건)</span></td><td>'+(r.net<0 ? '−'+won(-r.net) : won(r.net))+'</td>'+
+          '<td><button class="btn sm" type="button" data-act="ob-items" data-id="'+esc(r.id)+'" aria-expanded="'+(S.obEmp===r.id)+'">'+(S.obEmp===r.id ? '닫기' : '내역')+'</button></td></tr>';
+      }).join('')+'<tr class="tot"><td>합계</td><td>'+won(ob.total.inAmt)+'</td><td>'+won(ob.total.outAmt)+'</td><td>'+(ob.total.net<0 ? '−'+won(-ob.total.net) : won(ob.total.net))+'</td><td></td></tr></tbody></table></div>';
+      if (S.obEmp && ob.emp===S.obEmp && ob.items){
+        var nm = (ob.rows.filter(function(r){ return r.id===S.obEmp; })[0] || {}).name || '';
+        h += '<h3>'+esc(nm)+' 님 내역</h3>'+(ob.items.length ? ob.items.map(function(x){ return bookItem(x, false); }).join('') : '<div class="empty">내역이 없습니다.</div>');
+      }
+    }
+    return h+'</div></div>';
+  }
+  function loadOBook(ym){
+    S.obTick = Date.now();
+    return post({action:'callBookAll', ym: ym || (S.ob ? S.ob.ym : ''), emp: S.obEmp}).then(function(d){
+      if (d && d.ok && d.rows){ d.cur = new Date(d.now + 9*3600000).toISOString().slice(0,7); S.ob = d; if (S.tab==='o') renderOffice(); }
+    }).catch(function(){});
+  }
   function gotBoard(d){
     if (!d) return;
     if (d.auth){ SESS=null; renderAll(); return; }
@@ -456,11 +606,11 @@
     $('#mPanel').hidden = t!=='m'; $('#oPanel').hidden = t!=='o';
     if (t==='o') refresh();
   }
-  function renderAll(){ renderMember(); if (S.tab==='o') renderOffice(); timers(); }
+  function renderAll(){ opNav(); renderMember(); if (S.tab==='o') renderOffice(); timers(); }
   function refresh(){
     if (!SESS || !SESS.tk || S.busy) return;
     post({action:'callMe'}).then(gotMe).catch(function(){});
-    if (S.tab==='o' || (S.me && S.me.office && !S.me.me)) post({action:'callBoard'}).then(gotBoard).catch(function(){});
+    if (S.tab==='o' || (S.me && S.me.office && !S.me.me)){ post({action:'callBoard'}).then(gotBoard).catch(function(){}); if (Date.now()-S.obTick > 30000) loadOBook(); }
   }
   function act(payload, isBoard){
     S.busy = true;
@@ -474,6 +624,13 @@
   }
 
   document.addEventListener('click', function(ev){
+    var mt = ev.target.closest('[data-mt]');
+    if (mt){
+      S.mtab = mt.getAttribute('data-mt'); S.bErr=''; S.bMsg=''; S.bDel=null; S.err='';
+      if (S.mtab!=='call') loadBook(S.mtab==='in' ? '' : S.bym);
+      renderAll(); try { window.scrollTo(0,0); } catch(e){}
+      return;
+    }
     var b = ev.target.closest('[data-act],[data-tab]'); if (!b) return;
     if (b.hasAttribute('data-tab')){ setTab(b.getAttribute('data-tab')); renderAll(); return; }
     var a = b.getAttribute('data-act'), id = b.getAttribute('data-id');
@@ -490,6 +647,17 @@
           locate(function(pos){ act({action:'callOn', on:true, area:area, lat:pos?pos[0]:0, lng:pos?pos[1]:0}); });
         } else act({action:'callOn', on:false, area:area});
         break;
+      case 'b-kind': S.bkind = id==='out' ? 'out' : 'in'; S.bErr=''; S.bMsg=''; renderAll(); break;
+      case 'b-save': saveBook(b); break;
+      case 'b-prev': S.bDel=null; loadBook(ymShift(S.bym, -1)); break;
+      case 'b-next': S.bDel=null; loadBook(ymShift(S.bym, 1)); break;
+      case 'b-del': S.bDel=id; renderAll(); break;
+      case 'b-del-no': S.bDel=null; renderAll(); break;
+      case 'b-del-yes': S.bDel=null; b.disabled=true; post({action:'callBookDel', id:id, ym:S.bym}).then(gotBook).catch(function(){ S.bErr='지우지 못했습니다. 잠시 뒤 다시 눌러 주세요.'; renderAll(); }); break;
+      case 'b-todo': S.bPre=id||''; S.mtab='in'; S.bkind='in'; S.bErr=''; S.bMsg=''; renderAll(); try { window.scrollTo(0,0); } catch(e){} break;
+      case 'ob-prev': S.obEmp=''; loadOBook(ymShift(S.ob.ym, -1)); break;
+      case 'ob-next': S.obEmp=''; loadOBook(ymShift(S.ob.ym, 1)); break;
+      case 'ob-items': S.obEmp = S.obEmp===id ? '' : id; if (S.obEmp) loadOBook(); else renderAll(); break;
       case 'ap-del': b.disabled=true; act({action:'callApplyDel', fileId:id}); break;
       case 'ap-submit': b.disabled=true; act({action:'callApply', note:$('#ap-note') ? $('#ap-note').value.trim() : '', submit:true}); break;
       case 'o-grant': act({action:'callGrant', emp:id, kind:document.getElementById('o-kind-'+id).value}, true); break;
@@ -528,6 +696,9 @@
     }
   });
   $('#oMapFit').addEventListener('click', officeFit);
+  document.addEventListener('input', function(ev){
+    if (ev.target.id==='b-amt'){ var n = ev.target.value.replace(/[^0-9]/g,'').replace(/^0+/,'').slice(0,8); ev.target.value = n ? Number(n).toLocaleString('ko-KR') : ''; }
+  });
   document.addEventListener('change', function(ev){
     if (ev.target.id==='o-min') act({action:'callCfg', offerMin:+ev.target.value}, true);
     if (ev.target.id==='o-test') act({action:'callCfg', test:ev.target.checked}, true);
