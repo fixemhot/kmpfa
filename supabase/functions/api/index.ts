@@ -2804,7 +2804,7 @@ async function handlePost(c, body) {
 // ============ (12/9) 이동장례 콜 연결: 보호자 요청 → 가까운 회원 차량에 콜 → 수락 · 진행 ============
 // 자료는 settings 표의 CALLS 한 칸에 JSON으로 둔다 (이사 시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
 const CALL_PUBLIC = { callNew: 1, callTrack: 1, callCancel: 1, callSupply: 1 };
-const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1 };
+const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1, callPos: 1 };
 const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1 };
 Object.assign(PUBLIC_ACTIONS, CALL_PUBLIC);
 Object.assign(STAFF_ACTIONS, CALL_MEMBER);
@@ -2900,26 +2900,39 @@ function callSweep(st, names, now) {
   return ch;
 }
 async function callState() {
-  const row = must(await sb.from("settings").select("key,value").eq("key", "CALLS").maybeSingle());
-  let st = null;
-  try {
-    st = row && row.value ? JSON.parse(row.value) : null;
-  } catch (_e) {
-    st = null;
-  }
+  // CALLS = 요청·차량 상태, CALLPOS = 차량이 10초쯤마다 보내는 현재 위치(따로 두어 요청 자료를 덮어쓰지 않게 함)
+  const rows = must(await sb.from("settings").select("key,value").in("key", [ "CALLS", "CALLPOS" ]));
+  let st = null, pos = null;
+  (rows || []).forEach((row)=>{
+    try {
+      if (row.key === "CALLS") st = row.value ? JSON.parse(row.value) : null;
+      if (row.key === "CALLPOS") pos = row.value ? JSON.parse(row.value) : null;
+    } catch (_e) {}
+  });
   if (!st || typeof st !== "object") st = {};
   st.seq = Number(st.seq) || 0;
   if (!Array.isArray(st.reqs)) st.reqs = [];
   if (!st.on || typeof st.on !== "object") st.on = {};
   if (!Array.isArray(st.log)) st.log = [];
   st.cfg = Object.assign({ offerMin: 3, gapH: 3, maxKm: 80, test: true }, st.cfg || {});
+  st._pos = pos && typeof pos === "object" ? pos : {};
+  Object.keys(st.on).forEach((id)=>{
+    const o = st.on[id], q = st._pos[id];
+    if (!o) return;
+    o.pat = Number(o.lat) ? Number(o.at) || 0 : 0; // 위치를 받은 시각
+    if (q && Number(q.lat) && Number(q.at) >= (Number(o.at) || 0)) {
+      o.lat = Number(q.lat);
+      o.lng = Number(q.lng);
+      o.pat = Number(q.at);
+    }
+  });
   return st;
 }
 async function callSave(st) {
   // 끝난 요청(마침·취소)은 최근 150건만 남긴다
   let closed = 0;
   st.reqs = st.reqs.filter((r)=>r.status !== "done" && r.status !== "cancelled" || ++closed <= 150);
-  must(await sb.from("settings").upsert({ key: "CALLS", value: JSON.stringify(st) }));
+  must(await sb.from("settings").upsert({ key: "CALLS", value: JSON.stringify(st, (k, v)=>k === "_pos" ? undefined : v) }));
 }
 async function handleCall(c, a, body, W) {
   const now = Date.now();
@@ -2932,8 +2945,9 @@ async function handleCall(c, a, body, W) {
   const myId = me ? String(me.id) : "";
   const isOffice = !!W && (W.role === "admin" || W.role === "manager" && !!W.emp && /사무국장|회장|대표/.test(String(W.emp.role || "")));
   const stateOf = (st, id)=>{
-    if (!st.on[id] || !st.on[id].on) return "꺼짐";
-    return st.reqs.some((o)=>o.assignedTo === id && CALL_ACTIVE.includes(o.status) && (callIsImm(o) || o.status !== "assigned")) ? "진행 중" : "대기";
+    // 맡은 일이 진행 중이면 콜 받기를 꺼 두었어도 「진행 중」
+    if (st.reqs.some((o)=>o.assignedTo === id && CALL_ACTIVE.includes(o.status) && (callIsImm(o) || o.status !== "assigned"))) return "진행 중";
+    return st.on[id] && st.on[id].on ? "대기" : "꺼짐";
   };
   const offerView = (st, r, id)=>{
     const km = callKm(callPos(st.on[id]), callPos(r));
@@ -2945,19 +2959,26 @@ async function handleCall(c, a, body, W) {
       id: r.id, created: r.created, via: r.via, phone: r.phone, area: r.area, addr: r.addr, pet: r.pet, size: r.size,
       when: r.when, date: r.date || "", time: r.time || "", memo: r.memo || "", status: r.status, office: r.office || {}, hist: r.hist,
       offerTo: r.offerTo || "", offerToName: r.offerTo ? names[r.offerTo] || "회원" : "", offerEnds: r.offerEnds || 0, offeredN: r.offered.length,
-      assignedTo: r.assignedTo || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", km, eta: callEta(km)
+      assignedTo: r.assignedTo || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", km, eta: callEta(km),
+      pos: callPos(r), exact: !!Number(r.lat)
     };
   };
   const trackView = (st, r)=>{
-    const km = r.assignedTo ? callKm(callPos(st.on[r.assignedTo]), callPos(r)) : null;
+    const o = r.assignedTo ? st.on[r.assignedTo] : null;
+    const km = r.assignedTo ? callKm(callPos(o), callPos(r)) : null;
+    const moving = r.status === "enroute";
+    const dp = moving ? callPos(r) : null;
     return {
       id: r.id, created: r.created, status: r.status, hist: r.hist, area: r.area, addr: r.addr, pet: r.pet, size: r.size,
-      when: r.when, date: r.date || "", time: r.time || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", eta: callEta(km)
+      when: r.when, date: r.date || "", time: r.time || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", km, eta: callEta(km),
+      // 차량 위치는 출발한 뒤 도착 전까지만, 이 요청을 맡은 차량 것만 보인다
+      veh: moving && o && Number(o.lat) ? { lat: Number(o.lat), lng: Number(o.lng), at: Number(o.pat) || 0 } : null,
+      dest: dp ? { lat: dp[0], lng: dp[1], exact: !!Number(r.lat) } : null
     };
   };
   const mePayload = (st)=>({
       ok: true, now: Date.now(), office: isOffice, cfg: { offerMin: st.cfg.offerMin, test: !!st.cfg.test },
-      me: me ? { id: myId, name: String(me.name || ""), can: canDrive(me), on: !!(st.on[myId] && st.on[myId].on), area: st.on[myId] && st.on[myId].area || "", gps: !!(st.on[myId] && st.on[myId].lat), state: stateOf(st, myId) } : null,
+      me: me ? { id: myId, name: String(me.name || ""), can: canDrive(me), on: !!(st.on[myId] && st.on[myId].on), area: st.on[myId] && st.on[myId].area || "", gps: !!(st.on[myId] && Number(st.on[myId].lat)), pat: st.on[myId] && Number(st.on[myId].pat) || 0, state: stateOf(st, myId) } : null,
       offers: me ? st.reqs.filter((r)=>r.status === "searching" && r.offerTo === myId).map((r)=>offerView(st, r, myId)) : [],
       jobs: me ? st.reqs.filter((r)=>r.assignedTo === myId && CALL_ACTIVE.includes(r.status)).map((r)=>fullView(st, r)) : [],
       doneN: me ? st.reqs.filter((r)=>r.assignedTo === myId && r.status === "done").length : 0
@@ -2967,7 +2988,9 @@ async function handleCall(c, a, body, W) {
       reqs: st.reqs.map((r)=>fullView(st, r)),
       vehicles: live.filter(canDrive).map((x)=>{
         const id = String(x.id), o = st.on[id] || {};
-        return { id, name: String(x.name || ""), role: String(x.role || x.mtype || ""), state: stateOf(st, id), area: o.area || "", gps: !!o.lat, at: o.at || 0 };
+        const state = stateOf(st, id);
+        // 꺼 둔 차량의 위치는 내려주지 않는다
+        return { id, name: String(x.name || ""), role: String(x.role || x.mtype || ""), state, area: o.area || "", gps: !!Number(o.lat), at: o.at || 0, pos: state === "꺼짐" ? null : callPos(o), pat: Number(o.pat) || 0 };
       }).sort((p, q)=>(p.state === "꺼짐" ? 1 : 0) - (q.state === "꺼짐" ? 1 : 0) || String(p.name).localeCompare(String(q.name), "ko")),
       log: st.log.slice(0, 40)
     });
@@ -3049,6 +3072,21 @@ async function handleCall(c, a, body, W) {
   }
 
   // ----- 회원 (로그인) -----
+  if (a === "callPos") {
+    if (!me || !canDrive(me)) return { ok: false, error: "콜은 운영회원과 임원만 받을 수 있습니다." };
+    const la = Number(body.lat), ln = Number(body.lng);
+    if (!(la > 33 && la < 39.5 && ln > 124 && ln < 132)) return { ok: false, error: "위치 값이 올바르지 않습니다." };
+    const st = await callState();
+    const moving = st.reqs.some((r)=>r.assignedTo === myId && r.status === "enroute");
+    if (!(st.on[myId] && st.on[myId].on) && !moving) return { ok: true, saved: false, now: Date.now() };
+    const pos = st._pos;
+    Object.keys(pos).forEach((id)=>{
+      if (!pos[id] || now - Number(pos[id].at) > 86400000) delete pos[id]; // 하루 지난 위치는 지움
+    });
+    pos[myId] = { lat: Math.round(la * 1e5) / 1e5, lng: Math.round(ln * 1e5) / 1e5, at: now };
+    must(await sb.from("settings").upsert({ key: "CALLPOS", value: JSON.stringify(pos) }));
+    return { ok: true, saved: true, now: Date.now() };
+  }
   if (CALL_MEMBER[a]) {
     const st = await callState();
     let ch = callSweep(st, names, now);
