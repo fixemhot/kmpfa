@@ -917,6 +917,24 @@ async function dataFor(c, who) {
     };
   }
   const me = who.emp;
+  // (12/10) 차량 운영회원(외부 업체)에게는 협회 내부 자료를 내려주지 않는다: 조직도에 필요한 것만 보냄
+  if (/운영회원/.test(String(me.mtype || ""))) return {
+    ok: true,
+    role: "staff",
+    name: me.name,
+    site: who.site,
+    me: { id: me.id, name: me.name, role: "", team: "", work: "", phone: "", joinDate: "", status: me.status, leavePlan: "", site: who.site, resignDocs: [], oper: true },
+    notices: [],
+    roster: await rosterOf(c, who.site),
+    memberTotal: await memberTotalOf(c, who.site),
+    memberTypes: await memberTypesOf(c, who.site),
+    payslips: [],
+    mySigs: {},
+    myDocs: [],
+    approvers: [],
+    apprDocs: [],
+    library: []
+  };
   return {
     ok: true,
     role: "staff",
