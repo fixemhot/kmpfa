@@ -66,7 +66,7 @@
   var AREAS = window.CALL_AREAS, ETC = window.CALL_ETC;
   var SESS = null;
   try { SESS = JSON.parse(localStorage.getItem('fc_sess') || 'null'); } catch(e){ SESS = null; }
-  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null, posAt:0, posErr:'', vehEdit:false };
+  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null, posAt:0, posErr:'', vehEdit:false, upMsg:'', oAskRevoke:null, oRej:null };
   try { S.area = localStorage.getItem('kmpfa_call_area') || ''; } catch(e){}
 
   function $(s){ return document.querySelector(s); }
@@ -98,7 +98,10 @@
     var vals = {}, act = document.activeElement, fid = act && box.contains(act) ? act.id : '', ss = null, se = null;
     Array.prototype.forEach.call(box.querySelectorAll('input[id],select[id],textarea[id]'), function(e){ vals[e.id] = (e.type==='radio'||e.type==='checkbox') ? e.checked : e.value; });
     if (fid){ try { ss = act.selectionStart; se = act.selectionEnd; } catch(e){} }
+    // 파일 고르는 창이 떠 있는 동안 화면이 새로 그려져도 고른 파일을 잃지 않도록, 파일 칸은 같은 요소를 그대로 둔다
+    var fins = Array.prototype.slice.call(box.querySelectorAll('input[type=file][id]'));
     box.innerHTML = html;
+    fins.forEach(function(o){ var n=document.getElementById(o.id); if (n && n!==o && n.parentNode) n.parentNode.replaceChild(o, n); });
     Object.keys(vals).forEach(function(id){ var e=document.getElementById(id); if (!e || e.hasAttribute('data-fresh')) return; if (e.type==='radio'||e.type==='checkbox') e.checked = vals[id]; else e.value = vals[id]; });
     if (fid){ var f=document.getElementById(fid); if (f){ f.focus(); try { if (ss!=null) f.setSelectionRange(ss,se); } catch(e){} } }
   }
@@ -147,6 +150,70 @@
   }
   function hms(t){ var d=new Date(t); return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
 
+  /* ---------- 운영회원 신청: 서류 제출 → 사무국 확인 → 운영 권한 ---------- */
+  function dt(t){ var d=new Date(t); return (d.getMonth()+1)+'월 '+d.getDate()+'일 '+pad(d.getHours())+':'+pad(d.getMinutes()); }
+  function applyHtml(d){
+    var a = d.app || {status:'none', files:[], note:''}, forms = d.forms || [], h = '<h1>운영회원 신청</h1>';
+    if (a.status==='pending') h += '<div class="note ok"><b>서류를 제출했습니다</b> ('+dt(a.at)+'). 사무국이 확인한 뒤 운영 권한을 드립니다. 그동안 서류를 더 올리거나 바꿀 수 있습니다.</div>';
+    else if (a.status==='rejected' && a.revoked) h += '<div class="note crit"><b>운영 권한이 회수되었습니다.</b> 자세한 내용은 사무국에 문의해 주세요. 다시 신청하시려면 서류를 올려 제출해 주세요.</div>';
+    else if (a.status==='rejected') h += '<div class="note crit"><b>서류 보완이 필요합니다.</b> '+esc(a.reason || '자세한 내용은 사무국에 문의해 주세요.')+'</div>';
+    else h += '<p>화장차를 운영하시려면 아래에 서류를 올려 제출해 주세요. 사무국이 확인한 뒤 차량을 운영할 수 있는 권한을 드립니다.</p>';
+    if (forms.length){
+      h += '<div class="sect"><h3>가입 양식 내려받기</h3>'+forms.map(function(f){ return '<a class="btn" style="justify-content:flex-start" href="'+esc(f.url)+'&dl=1" target="_blank" rel="noopener">'+esc(f.name)+'</a>'; }).join('')+
+        '<span class="hint">양식을 내려받아 작성한 뒤, 사진을 찍거나 파일로 아래에 올려 주세요.</span></div>';
+    }
+    h += '<div class="sect"><h3>올린 서류 '+a.files.length+'개</h3>';
+    if (a.files.length) h += a.files.map(function(f){ return '<div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:10px 12px"><a href="'+esc(f.url)+'" target="_blank" rel="noopener" style="color:#5E4A34;min-width:0;overflow-wrap:anywhere">'+esc(f.name)+'</a><button class="btn sm quiet danger" type="button" data-act="ap-del" data-id="'+esc(f.id)+'">지우기</button></div>'; }).join('');
+    else h += '<div class="empty">아직 올린 서류가 없습니다.</div>';
+    h += '</div>';
+    h += '<div class="field"><label for="ap-file">서류 올리기</label><input id="ap-file" type="file" multiple accept="image/*,application/pdf" data-fresh="1">'+
+      '<span class="hint">사진이나 PDF를 여러 개 고를 수 있습니다. 고르면 바로 올라갑니다. (한 파일 6MB 이하, 모두 12개까지)</span>'+(S.upMsg ? '<span class="small" style="color:#5E4A34">'+esc(S.upMsg)+'</span>' : '')+'</div>';
+    h += '<div class="field"><label for="ap-note">사무국에 남길 말 <span class="muted">(선택)</span></label><textarea id="ap-note" rows="2" maxlength="300">'+esc(a.note||'')+'</textarea></div>';
+    if (S.err) h += '<p class="err" role="alert">'+esc(S.err)+'</p>';
+    h += '<button class="btn primary big" type="button" data-act="ap-submit">'+(a.status==='pending' ? '다시 제출' : '서류 제출')+'</button>';
+    h += '<p class="small muted">문의: 협회 사무국 <a href="tel:01022929295" style="color:#5E4A34">010-2292-9295</a></p>';
+    return h;
+  }
+  // 사진은 긴 쪽 1600px로 줄여 올린다 (휴대폰 사진은 수 MB라 그대로는 느림)
+  function readFile(f){
+    return new Promise(function(res, rej){
+      var fr = new FileReader();
+      fr.onerror = function(){ rej(new Error('read')); };
+      if (/^image\//.test(f.type) && f.type!=='image/gif'){
+        fr.onload = function(){
+          var img = new Image();
+          img.onload = function(){
+            var k = Math.min(1, 1600/Math.max(img.width, img.height)), cv = document.createElement('canvas');
+            cv.width = Math.round(img.width*k); cv.height = Math.round(img.height*k);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            var u = cv.toDataURL('image/jpeg', .82);
+            res({name:f.name.replace(/\.[^.]+$/, '')+'.jpg', type:'image/jpeg', dataB64:u.slice(u.indexOf(',')+1)});
+          };
+          img.onerror = function(){ rej(new Error('image')); };
+          img.src = fr.result;
+        };
+        fr.readAsDataURL(f);
+      } else {
+        fr.onload = function(){ var u = String(fr.result); res({name:f.name, type:f.type || 'application/octet-stream', dataB64:u.slice(u.indexOf(',')+1)}); };
+        fr.readAsDataURL(f);
+      }
+    });
+  }
+  function uploadAll(files, action, isBoard){
+    var list = Array.prototype.slice.call(files), i = 0, failed = 0;
+    function next(){
+      if (i >= list.length){ S.upMsg = failed ? failed+'개는 올리지 못했습니다.' : ''; S.busy=false; renderAll(); refresh(); return; }
+      var f = list[i++];
+      S.upMsg = '올리는 중 '+i+' / '+list.length+' ('+f.name+')'; renderAll();
+      if (f.size > 6*1024*1024 && !/^image\//.test(f.type)){ failed++; S.err = f.name+': 6MB가 넘어 올리지 못했습니다.'; return next(); }
+      readFile(f).then(function(x){ return post({action:action, file:x}); }).then(function(d){
+        if (d && d.ok){ if (isBoard) gotBoard(d); else gotMe(d); } else { failed++; if (isBoard) S.oErr = (d && d.error) || '올리지 못했습니다.'; else S.err = (d && d.error) || '올리지 못했습니다.'; }
+        next();
+      }).catch(function(){ failed++; next(); });
+    }
+    S.busy = true; S.err = ''; next();
+  }
+
   /* ---------- 회원: 콜 수신 ---------- */
   function callCard(r){
     return '<div class="card call"><div class="top"><span class="big">'+esc(r.area)+'</span><span class="pill warn">남은 시간 <span class="timer" data-ends="'+r.offerEnds+'"></span></span></div>'+
@@ -178,7 +245,7 @@
     if (!d){ box.innerHTML = '<div class="stack">'+(S.err ? '<p class="err">'+esc(S.err)+'</p><a class="btn" href="./">회원앱 열기</a>' : '<p class="muted">불러오는 중입니다.</p>')+'</div>'; return; }
     var me = d.me, h = '<div class="stack">';
     if (!me){ keep(box, h+'<p class="muted">관리자 계정은 콜을 받지 않습니다. 위의 「사무국 관제」를 눌러 주세요.</p></div>'); return; }
-    if (!me.can){ keep(box, h+'<h1>콜 수신</h1><p>회원 명부에 운영회원으로 등록되어 있지 않아 콜을 받을 수 없습니다. 운영회원 가입과 등록은 사무국에 문의해 주세요.</p></div>'); return; }
+    if (!me.can){ keep(box, h+applyHtml(d)+'</div>'); return; }
     var cls = me.state==='대기' ? 'ok' : (me.state==='진행 중' ? 'warn' : 'off');
     h += '<div class="me"><div><div class="who">'+(me.officer ? esc(me.name) : esc(me.area || S.area || '지역 미정')+' / '+esc(me.name)+'님 차량')+' <span class="pill '+cls+'">'+esc(me.state)+'</span></div><div class="small muted">'+(W.id!=null ? (S.posAt ? '현재 위치를 보내는 중 · 마지막 '+hms(S.posAt) : (S.posErr ? esc(S.posErr) : '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)))) : (me.on ? '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)) : '콜 받기를 켜면 가까운 요청이 들어옵니다'))+'</div></div>'+
       '<button class="switch" type="button" role="switch" aria-checked="'+me.on+'" data-act="m-toggle"><span>콜 받기</span><span class="track"></span></button></div>';
@@ -307,12 +374,28 @@
     if (S.oPhone) h += phoneForm();
     h += b.reqs.length ? '<div class="reqs">'+b.reqs.map(function(r){ return reqRow(r, b.vehicles); }).join('')+'</div>' : '<div class="empty">아직 들어온 요청이 없습니다.</div>';
     h += '</div>';
+    // 운영회원 신청 (서류 확인 → 운영 권한)
+    var apps = (b.apps||[]).filter(function(a){ return a.status!=='approved'; }), pend = apps.filter(function(a){ return a.status==='pending'; }).length;
+    h += '<div class="sect"><h3>운영회원 신청'+(pend ? ' · 확인할 서류 '+pend+'건' : '')+'</h3>';
+    if (!apps.length) h += '<div class="empty">확인할 신청이 없습니다.</div>';
+    else h += '<div class="reqs">'+apps.map(function(a){
+      var x = '<div class="req" style="'+(a.status==='pending' ? 'border-color:#C77D00' : '')+'"><div class="line1"><span class="id">'+esc(a.name)+'</span><span class="pill '+(a.status==='pending' ? 'warn' : 'off')+'">'+(a.status==='pending' ? '확인 대기' : (a.revoked ? '권한 회수함' : '보완 요청함'))+'</span><span class="meta">'+(a.at ? dt(a.at)+' 제출' : '')+' · '+esc(a.phone)+'</span></div>';
+      if (a.note) x += '<div class="meta">남긴 말: '+esc(a.note)+'</div>';
+      if (a.status==='rejected' && a.reason) x += '<div class="meta">보완 요청 내용: '+esc(a.reason)+'</div>';
+      x += '<div class="btns">'+(a.files.length ? a.files.map(function(f){ return '<a class="btn sm" href="'+esc(f.url)+'" target="_blank" rel="noopener">'+esc(f.name)+'</a>'; }).join('') : '<span class="small muted">올린 서류 없음</span>')+'</div>';
+      x += '<div class="btns"><span class="inline"><select id="o-kind-'+esc(a.id)+'" aria-label="회원 구분"><option>일반운영회원</option><option>특별운영회원</option></select><button class="btn sm primary" type="button" data-act="o-grant" data-id="'+esc(a.id)+'">운영 권한 주기</button></span><button class="btn sm" type="button" data-act="o-rej" data-id="'+esc(a.id)+'">보완 요청</button></div>';
+      if (S.oRej===a.id) x += '<div class="form"><div class="field"><label for="o-why-'+esc(a.id)+'">신청자에게 보일 보완 요청 내용</label><input id="o-why-'+esc(a.id)+'" type="text" maxlength="200" placeholder="예: 사업자등록증 사진이 흐립니다"></div><div class="btns"><button class="btn sm primary" type="button" data-act="o-rej-yes" data-id="'+esc(a.id)+'">보완 요청 보내기</button><button class="btn sm" type="button" data-act="o-rej" data-id="'+esc(a.id)+'">닫기</button></div></div>';
+      return x+'</div>';
+    }).join('')+'</div>';
+    h += '<div class="form"><h3>운영회원 가입 양식 (신청자가 내려받는 파일)</h3>'+((b.forms||[]).length ? (b.forms||[]).map(function(f){ return '<div class="btns" style="justify-content:space-between"><a href="'+esc(f.url)+'" target="_blank" rel="noopener" style="color:#5E4A34;min-width:0;overflow-wrap:anywhere">'+esc(f.name)+'</a><button class="btn sm quiet danger" type="button" data-act="o-form-del" data-id="'+esc(f.id)+'">지우기</button></div>'; }).join('') : '<span class="small muted">올려 둔 양식이 없습니다. 양식이 없어도 신청자는 서류를 올릴 수 있습니다.</span>')+
+      '<div class="field"><label for="o-form-file" class="small">양식 파일 올리기</label><input id="o-form-file" type="file" multiple data-fresh="1"></div>'+(S.upMsg ? '<span class="small" style="color:#5E4A34">'+esc(S.upMsg)+'</span>' : '')+'</div></div>';
     var waitN = b.vehicles.filter(function(v){ return !v.officer && v.plate && !v.vehOk; }).length;
     h += '<div class="sect"><h3>회원 차량</h3>'+(waitN ? '<div class="note warn">차량 승인을 기다리는 회원이 '+waitN+'명 있습니다. 확인한 뒤 「승인」을 눌러 주세요.</div>' : '')+'<ul class="veh">'+b.vehicles.map(function(v){
       var cls = v.state==='대기' ? 'ok' : (v.state==='진행 중' ? 'warn' : 'off');
       var car = v.plate ? esc(v.plate)+' '+esc(v.model) : (v.officer ? '임원(시험용, 차량 등록 없음)' : '차량 미등록');
       var btn = v.officer || !v.plate ? '' : (v.vehOk ? '<button class="btn sm quiet" type="button" data-act="o-vno" data-id="'+esc(v.id)+'">승인 취소</button>' : '<button class="btn sm primary" type="button" data-act="o-vok" data-id="'+esc(v.id)+'">승인</button>');
-      return '<li'+(!v.officer && v.plate && !v.vehOk ? ' style="border-color:#C77D00"' : '')+'><span style="min-width:0">'+esc(v.name)+'<span class="sub"> '+esc(v.role)+(v.area ? ' · '+esc(v.area) : '')+(v.gps ? ' · 현재 위치' : '')+'</span><span class="sub" style="display:block">'+car+'</span></span><span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none"><span class="pill '+cls+'">'+esc(v.state)+'</span>'+btn+'</span></li>';
+      var rv = v.officer ? '' : (S.oAskRevoke===v.id ? '<span class="inline"><button class="btn sm danger" type="button" data-act="o-revoke-yes" data-id="'+esc(v.id)+'">회수하기</button><button class="btn sm" type="button" data-act="o-revoke-no">돌아가기</button></span>' : '<button class="btn sm quiet danger" type="button" data-act="o-revoke" data-id="'+esc(v.id)+'">운영 권한 회수</button>');
+      return '<li'+(!v.officer && v.plate && !v.vehOk ? ' style="border-color:#C77D00"' : '')+'><span style="min-width:0">'+esc(v.name)+'<span class="sub"> '+esc(v.role)+(v.area ? ' · '+esc(v.area) : '')+(v.gps ? ' · 현재 위치' : '')+'</span><span class="sub" style="display:block">'+car+'</span></span><span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none"><span class="pill '+cls+'">'+esc(v.state)+'</span>'+btn+rv+'</span></li>';
     }).join('')+'</ul></div>';
     h += '<div class="sect"><h3>설정</h3><div class="inline"><label for="o-min" class="small">수락 제한 시간</label><select id="o-min" data-fresh="1" style="flex:0 0 auto">'+[1,3,5,10].map(function(n){ return '<option value="'+n+'"'+(n===b.cfg.offerMin?' selected':'')+'>'+n+'분</option>'; }).join('')+'</select>'+
       '<label class="check" for="o-test" style="margin-left:8px"><input type="checkbox" id="o-test" data-fresh="1"'+(b.cfg.test?' checked':'')+'><span>시험 운영 안내 띠 보이기</span></label></div></div>';
@@ -407,6 +490,15 @@
           locate(function(pos){ act({action:'callOn', on:true, area:area, lat:pos?pos[0]:0, lng:pos?pos[1]:0}); });
         } else act({action:'callOn', on:false, area:area});
         break;
+      case 'ap-del': b.disabled=true; act({action:'callApplyDel', fileId:id}); break;
+      case 'ap-submit': b.disabled=true; act({action:'callApply', note:$('#ap-note') ? $('#ap-note').value.trim() : '', submit:true}); break;
+      case 'o-grant': act({action:'callGrant', emp:id, kind:document.getElementById('o-kind-'+id).value}, true); break;
+      case 'o-rej': S.oRej = S.oRej===id ? null : id; renderAll(); break;
+      case 'o-rej-yes': var why=document.getElementById('o-why-'+id); S.oRej=null; act({action:'callReject', emp:id, reason:why ? why.value.trim() : ''}, true); break;
+      case 'o-revoke': S.oAskRevoke=id; renderAll(); break;
+      case 'o-revoke-no': S.oAskRevoke=null; renderAll(); break;
+      case 'o-revoke-yes': S.oAskRevoke=null; act({action:'callReject', emp:id}, true); break;
+      case 'o-form-del': act({action:'callFormDel', id:id}, true); break;
       case 'v-edit': S.vehEdit=true; S.err=''; renderAll(); break;
       case 'v-close': S.vehEdit=false; S.err=''; $('#mBody').innerHTML=''; renderAll(); break;
       case 'v-save':
@@ -439,6 +531,11 @@
   document.addEventListener('change', function(ev){
     if (ev.target.id==='o-min') act({action:'callCfg', offerMin:+ev.target.value}, true);
     if (ev.target.id==='o-test') act({action:'callCfg', test:ev.target.checked}, true);
+    if ((ev.target.id==='ap-file' || ev.target.id==='o-form-file') && ev.target.files && ev.target.files.length){
+      var picked = Array.prototype.slice.call(ev.target.files), isForm = ev.target.id==='o-form-file';
+      try { ev.target.value = ''; } catch(e){}
+      uploadAll(picked, isForm ? 'callForms' : 'callApply', isForm); return;
+    }
     if (ev.target.id==='m-area'){ S.area=ev.target.value; try { localStorage.setItem('kmpfa_call_area', S.area); } catch(e){} }
   });
   document.addEventListener('visibilitychange', function(){ if (!document.hidden){ refresh(); if (S.me && S.me.me && S.me.me.on) wake(true); } });
