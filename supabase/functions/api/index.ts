@@ -1440,7 +1440,7 @@ async function handlePost(c, body) {
     const em = {
       id: eid, name, role: "회원", team: "", work: "", gender: /^(남|여)$/.test(str(f.gender, 2)) ? str(f.gender, 2) : "",
       phone, joinDate: d, leaveDate: "", status: "재직", certs: "", base: 0, allow: 0, ot: 0, paySum: 0, annual: 0, sev: 0, total: 0,
-      memo: str(f.mtype, 10) === "특별회원" ? ("홈페이지에서 직접 가입 신청 · 특별회원 신청(연납 30만) · 입금 확인 대기" + (str(f.fee && f.fee.depositor, 20) ? " · 입금자 " + str(f.fee.depositor, 20) : "")) : "홈페이지에서 직접 가입 신청", site: DEFAULT_SITE, birth: "", deps: "", attachments: [], leavePlan: "",
+      memo: str(f.mtype, 10) === "특별회원" ? ("홈페이지에서 직접 가입 신청 · 특별회원 신청(연납 30만) · 입금 확인 대기" + (str(f.fee && f.fee.depositor, 20) ? " · 입금자 " + str(f.fee.depositor, 20) : "")) : f.oper === true ? "홈페이지에서 운영회원 가입 신청 (서류 제출 전)" : "홈페이지에서 직접 가입 신청", site: DEFAULT_SITE, birth: "", deps: "", attachments: [], leavePlan: "",
       email, addr: str(f.addr, 120), job: str(f.job, 60), pet: petv,
       mtype: /^(일반회원|특별회원)$/.test(str(f.mtype, 10)) ? str(f.mtype, 10) : "일반회원",
       fee: f.fee && typeof f.fee === "object" ? { plan: str(f.fee.plan, 10) || "연납", amount: Number(f.fee.amount) || 300000, depositor: str(f.fee.depositor, 20), paid: false, appliedAt: d } : null,
@@ -2822,8 +2822,8 @@ async function handlePost(c, body) {
 // ============ (12/9) 이동장례 콜 연결: 보호자 요청 → 가까운 회원 차량에 콜 → 수락 · 진행 ============
 // 자료는 settings 표의 CALLS 한 칸에 JSON으로 둔다 (이사 시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
 const CALL_PUBLIC = { callNew: 1, callTrack: 1, callCancel: 1, callSupply: 1 };
-const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1, callPos: 1, callVeh: 1 };
-const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1, callVehOk: 1 };
+const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1, callPos: 1, callVeh: 1, callApply: 1, callApplyDel: 1 };
+const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1, callVehOk: 1, callGrant: 1, callReject: 1, callForms: 1, callFormDel: 1 };
 Object.assign(PUBLIC_ACTIONS, CALL_PUBLIC);
 Object.assign(STAFF_ACTIONS, CALL_MEMBER);
 Object.assign(MANAGER_ACTIONS, CALL_MEMBER, CALL_OFFICE);
@@ -2934,6 +2934,8 @@ async function callState() {
   if (!Array.isArray(st.log)) st.log = [];
   st.cfg = Object.assign({ offerMin: 3, gapH: 3, maxKm: 80, test: true }, st.cfg || {});
   if (!st.veh || typeof st.veh !== "object") st.veh = {}; // 회원별 등록 차량 {plate, model, ok(사무국 승인), at}
+  if (!st.apps || typeof st.apps !== "object") st.apps = {}; // 운영회원 신청 {status: pending|approved|rejected, files:[{id,name,url}], note, at, reason}
+  if (!Array.isArray(st.forms)) st.forms = []; // 사무국이 올려 둔 운영회원 가입 양식 [{id,name,url}]
   st._pos = pos && typeof pos === "object" ? pos : {};
   Object.keys(st.on).forEach((id)=>{
     const o = st.on[id], q = st._pos[id];
@@ -2961,6 +2963,14 @@ async function handleCall(c, a, body, W) {
   const canDrive = (x)=>!!x && (OFFICER_RE.test(String(x.role || "")) || /운영회원/.test(String(x.mtype || "")));
   const names = {};
   live.filter(canDrive).forEach((x)=>names[String(x.id)] = String(x.name || "회원"));
+  const allNames = {};
+  live.forEach((x)=>allNames[String(x.id)] = String(x.name || "회원"));
+  const appOf = (st, id)=>st.apps[id] || { status: "none", files: [], note: "", at: 0, reason: "" };
+  const fileOk = (f)=>{
+    if (!f || !f.dataB64) return "파일을 골라 주세요.";
+    if (String(f.dataB64).length > 8 * 1024 * 1024) return "파일이 너무 큽니다. 6MB 이하로 올려 주세요.";
+    return "";
+  };
   const isOfficerEmp = (x)=>!!x && OFFICER_RE.test(String(x.role || ""));
   const me = W && W.emp && (W.role === "staff" || W.role === "manager") ? W.emp : null;
   const myId = me ? String(me.id) : "";
@@ -3015,7 +3025,10 @@ async function handleCall(c, a, body, W) {
       me: me ? { id: myId, name: String(me.name || ""), can: canDrive(me), on: !!(st.on[myId] && st.on[myId].on), area: st.on[myId] && st.on[myId].area || "", gps: !!(st.on[myId] && Number(st.on[myId].lat)), pat: st.on[myId] && Number(st.on[myId].pat) || 0, state: stateOf(st, myId), officer: isOfficerEmp(me), veh: st.veh[myId] ? { plate: st.veh[myId].plate, model: st.veh[myId].model, ok: !!st.veh[myId].ok } : null } : null,
       offers: me ? st.reqs.filter((r)=>r.status === "searching" && r.offerTo === myId).map((r)=>offerView(st, r, myId)) : [],
       jobs: me ? st.reqs.filter((r)=>r.assignedTo === myId && CALL_ACTIVE.includes(r.status)).map((r)=>fullView(st, r)) : [],
-      doneN: me ? st.reqs.filter((r)=>r.assignedTo === myId && r.status === "done").length : 0
+      doneN: me ? st.reqs.filter((r)=>r.assignedTo === myId && r.status === "done").length : 0,
+      // 운영회원 신청 (서류 제출 → 사무국 확인 → 운영 권한)
+      app: me ? (()=>{ const p = appOf(st, myId); return { status: p.status, files: p.files, note: p.note || "", at: p.at || 0, reason: p.reason || "", revoked: !!p.revoked }; })() : null,
+      forms: st.forms
     });
   const boardPayload = (st)=>({
       ok: true, now: Date.now(), cfg: st.cfg,
@@ -3028,6 +3041,12 @@ async function handleCall(c, a, body, W) {
         return { id, name: String(x.name || ""), role: String(x.role || x.mtype || ""), state, area: o.area || "", gps: !!Number(o.lat), at: o.at || 0, pos: state === "꺼짐" ? null : callPos(o), pat: Number(o.pat) || 0,
           officer: isOfficerEmp(x), plate: v ? v.plate : "", model: v ? v.model : "", vehOk: !!(v && v.ok) };
       }).sort((p, q)=>(p.state === "꺼짐" ? 1 : 0) - (q.state === "꺼짐" ? 1 : 0) || String(p.name).localeCompare(String(q.name), "ko")),
+      apps: Object.keys(st.apps).map((id)=>{
+        const x = live.filter((e)=>String(e.id) === id)[0], p = st.apps[id];
+        if (!x || !p || p.status === "none") return null;
+        return { id, name: String(x.name || ""), phone: String(x.phone || ""), mtype: String(x.mtype || ""), status: p.status, files: p.files || [], note: p.note || "", at: p.at || 0, reason: p.reason || "", revoked: !!p.revoked };
+      }).filter(Boolean).sort((p, q)=>(p.status === "pending" ? 0 : 1) - (q.status === "pending" ? 0 : 1) || q.at - p.at),
+      forms: st.forms,
       log: st.log.slice(0, 40)
     });
   const formOf = (f, needConsent)=>{
@@ -3123,6 +3142,48 @@ async function handleCall(c, a, body, W) {
     must(await sb.from("settings").upsert({ key: "CALLPOS", value: JSON.stringify(pos) }));
     return { ok: true, saved: true, now: Date.now() };
   }
+  if (a === "callApply" || a === "callApplyDel") {
+    if (!me) return { ok: false, error: "회원으로 로그인해 주세요." };
+    let saved = [];
+    if (a === "callApply" && body.file) {
+      const bad = fileOk(body.file);
+      if (bad) return { ok: false, error: bad };
+      const type = String(body.file.type || "");
+      if (!/^image\/(jpeg|png|webp|gif)$|^application\/pdf$/.test(type)) return { ok: false, error: "사진(JPG·PNG)이나 PDF 파일만 올릴 수 있습니다." };
+      // 파일 저장을 먼저 끝낸 뒤에 상태를 읽고 고친다 (저장하는 동안 다른 변경을 덮어쓰지 않게)
+      saved = await saveAtts(c, "운영회원신청/" + (str(me.name, 20) || myId), [ { name: str(body.file.name, 80) || "서류", type, dataB64: body.file.dataB64 } ]);
+    }
+    const st = await callState();
+    const app = appOf(st, myId);
+    if (a === "callApply") {
+      if (saved.length) {
+        if (app.files.length >= 12) {
+          for (const x of saved) await removeFile(x.id);
+          return { ...mePayload(st), ok: false, error: "서류는 12개까지 올릴 수 있습니다. 필요 없는 파일을 지우고 다시 올려 주세요." };
+        }
+        app.files = app.files.concat(saved.map((x)=>({ id: x.id, name: x.name, url: x.url })));
+      }
+      if (body.note !== undefined) app.note = str(body.note, 300);
+      if (body.submit === true) {
+        if (!app.files.length) return { ...mePayload(st), ok: false, error: "서류를 한 개 이상 올려 주세요." };
+        if (app.status !== "approved") {
+          app.status = "pending";
+          app.reason = "";
+          app.revoked = false;
+        }
+        app.at = now;
+        st.log.unshift({ t: now, id: "신청", text: allNames[myId] + " 님이 운영회원 서류를 제출했습니다 (" + app.files.length + "개)" });
+      }
+    } else {
+      const fid = String(body.fileId || "");
+      if (!app.files.some((x)=>x.id === fid)) return { ...mePayload(st), ok: false, error: "파일을 찾을 수 없습니다." };
+      await removeFile(fid);
+      app.files = app.files.filter((x)=>x.id !== fid);
+    }
+    st.apps[myId] = app;
+    await callSave(st);
+    return mePayload(st);
+  }
   if (CALL_MEMBER[a]) {
     const st = await callState();
     let ch = callSweep(st, names, now);
@@ -3198,6 +3259,60 @@ async function handleCall(c, a, body, W) {
     } else if (a === "callCfg") {
       if ([ 1, 3, 5, 10 ].includes(Number(body.offerMin))) st.cfg.offerMin = Number(body.offerMin);
       if (typeof body.test === "boolean") st.cfg.test = body.test;
+      ch = true;
+    } else if (a === "callGrant" || a === "callReject") {
+      const id = String(body.emp || "");
+      const row = live.filter((x)=>String(x.id) === id)[0];
+      if (!row) return { ok: false, error: "회원을 찾을 수 없습니다." };
+      const app = appOf(st, id);
+      if (a === "callGrant") {
+        const kind = String(body.kind || "");
+        if (![ "일반운영회원", "특별운영회원" ].includes(kind)) return { ok: false, error: "회원 구분을 골라 주세요." };
+        const e = await c.find("emp", id);
+        if (!e) return { ok: false, error: "회원을 찾을 수 없습니다." };
+        e.mtype = kind;
+        await c.put("emp", e);
+        row.mtype = kind;
+        names[id] = String(row.name || "회원");
+        app.status = "approved";
+        app.reason = "";
+        app.revoked = false;
+        st.log.unshift({ t: now, id: "신청", text: allNames[id] + " 님에게 운영 권한을 주었습니다 (" + kind + ")" });
+      } else {
+        const wasOper = /운영회원/.test(String(row.mtype || ""));
+        if (wasOper) {
+          const e = await c.find("emp", id);
+          if (e) {
+            e.mtype = "일반회원";
+            await c.put("emp", e);
+          }
+          row.mtype = "일반회원";
+          if (!isOfficerEmp(row)) {
+            turnOff(st, id, "의 운영 권한이 회수되어 콜 받기가 꺼졌습니다");
+            if (st.veh[id]) st.veh[id].ok = false;
+          }
+        }
+        app.status = "rejected";
+        app.revoked = wasOper;
+        app.reason = wasOper ? "" : str(body.reason, 200);
+        st.log.unshift({ t: now, id: "신청", text: allNames[id] + " 님 " + (wasOper ? "운영 권한 회수" : "서류 보완 요청") + (app.reason ? ": " + app.reason : "") });
+      }
+      st.apps[id] = app;
+      ch = true;
+    } else if (a === "callForms") {
+      const bad = fileOk(body.file);
+      if (bad) return { ok: false, error: bad };
+      if (st.forms.length >= 10) return { ok: false, error: "양식은 10개까지 올릴 수 있습니다." };
+      const saved = await saveAtts(c, "운영회원양식", [ { name: str(body.file.name, 80) || "양식", type: String(body.file.type || "application/octet-stream"), dataB64: body.file.dataB64 } ]);
+      const st2 = await callState(); // 저장하는 동안 바뀐 내용을 다시 읽는다
+      st2.forms = st2.forms.concat(saved.map((x)=>({ id: x.id, name: x.name, url: x.url })));
+      await callSave(st2);
+      return boardPayload(st2);
+    } else if (a === "callFormDel") {
+      const fid = String(body.id || "");
+      if (!st.forms.some((x)=>x.id === fid)) return { ok: false, error: "양식을 찾을 수 없습니다." };
+      await removeFile(fid);
+      st.forms = st.forms.filter((x)=>x.id !== fid);
       ch = true;
     } else if (a === "callVehOk") {
       const id = String(body.emp || "");
