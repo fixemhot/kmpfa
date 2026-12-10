@@ -66,7 +66,7 @@
   var AREAS = window.CALL_AREAS, ETC = window.CALL_ETC;
   var SESS = null;
   try { SESS = JSON.parse(localStorage.getItem('fc_sess') || 'null'); } catch(e){ SESS = null; }
-  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null, posAt:0, posErr:'' };
+  var S = { tab:'m', me:null, board:null, skew:0, seen:{}, first:true, area:'', oEdit:null, oPhone:false, oAskCancel:null, err:'', oErr:'', busy:false, wake:null, sound:null, posAt:0, posErr:'', vehEdit:false };
   try { S.area = localStorage.getItem('kmpfa_call_area') || ''; } catch(e){}
 
   function $(s){ return document.querySelector(s); }
@@ -178,12 +178,29 @@
     if (!d){ box.innerHTML = '<div class="stack">'+(S.err ? '<p class="err">'+esc(S.err)+'</p><a class="btn" href="./">회원앱 열기</a>' : '<p class="muted">불러오는 중입니다.</p>')+'</div>'; return; }
     var me = d.me, h = '<div class="stack">';
     if (!me){ keep(box, h+'<p class="muted">관리자 계정은 콜을 받지 않습니다. 위의 「사무국 관제」를 눌러 주세요.</p></div>'); return; }
-    if (!me.can){ keep(box, h+'<h1>콜 수신</h1><p>콜은 운영회원과 임원만 받을 수 있습니다. 운영회원 가입은 사무국에 문의해 주세요.</p></div>'); return; }
+    if (!me.can){ keep(box, h+'<h1>콜 수신</h1><p>회원 명부에 운영회원으로 등록되어 있지 않아 콜을 받을 수 없습니다. 운영회원 가입과 등록은 사무국에 문의해 주세요.</p></div>'); return; }
     var cls = me.state==='대기' ? 'ok' : (me.state==='진행 중' ? 'warn' : 'off');
     h += '<div class="me"><div><div class="who">'+esc(me.name)+' <span class="pill '+cls+'">'+esc(me.state)+'</span></div><div class="small muted">'+(W.id!=null ? (S.posAt ? '현재 위치를 보내는 중 · 마지막 '+hms(S.posAt) : (S.posErr ? esc(S.posErr) : '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)))) : (me.on ? '위치 기준: '+(me.gps ? '현재 위치' : esc(me.area)) : '콜 받기를 켜면 가까운 요청이 들어옵니다'))+'</div></div>'+
       '<button class="switch" type="button" role="switch" aria-checked="'+me.on+'" data-act="m-toggle"><span>콜 받기</span><span class="track"></span></button></div>';
     h += '<div class="field"><label for="m-area">차량이 있는 지역</label><select id="m-area">'+areaOpts(me.area || S.area, false)+'</select>'+
       '<span class="hint">콜 받기를 켤 때 이 기기의 현재 위치를 함께 보냅니다. 위치를 허용하지 않으면 고른 지역을 기준으로 가까운 순서를 정합니다.</span></div>';
+    // 차량 등록 (운영회원). 임원은 시험용으로 차량 없이 받을 수 있다
+    if (!me.officer){
+      var v = me.veh;
+      h += '<div class="sect"><h3>내 차량</h3>';
+      if (!v || S.vehEdit){
+        h += '<div class="form"><div class="row2"><div class="field"><label for="v-plate">차량 번호</label><input id="v-plate" type="text" autocomplete="off" placeholder="12가3456" value="'+esc(v ? v.plate : '')+'"></div>'+
+          '<div class="field"><label for="v-model">차종</label><input id="v-model" type="text" autocomplete="off" placeholder="스타리아" value="'+esc(v ? v.model : '')+'"></div></div>'+
+          '<span class="hint">차량을 등록하면 사무국이 확인해 승인합니다. 승인된 뒤에 콜을 받을 수 있습니다.'+(v && v.ok ? ' 차량 번호를 바꾸면 다시 승인을 받아야 합니다.' : '')+'</span>'+
+          '<div class="btns"><button class="btn sm primary" type="button" data-act="v-save">'+(v ? '저장' : '차량 등록')+'</button>'+(v ? '<button class="btn sm" type="button" data-act="v-close">닫기</button>' : '')+'</div></div>';
+      } else {
+        h += '<div class="card"><div class="top"><span class="big">'+esc(v.plate)+'</span><span class="pill '+(v.ok ? 'ok' : 'warn')+'">'+(v.ok ? '승인됨' : '승인 대기')+'</span></div>'+
+          '<div class="small muted">'+esc(v.model)+'</div>'+
+          (v.ok ? '' : '<div class="note warn">사무국 승인을 기다리는 중입니다. 승인되면 「콜 받기」를 켤 수 있습니다.</div>')+
+          '<div class="btns"><button class="btn sm" type="button" data-act="v-edit">차량 정보 고치기</button></div></div>';
+      }
+      h += '</div>';
+    }
     if (S.err) h += '<p class="err" role="alert">'+esc(S.err)+'</p>';
     var jobs = d.jobs.filter(function(r){ return isImm(r) || r.status!=='assigned'; });
     var resv = d.jobs.filter(function(r){ return !isImm(r) && r.status==='assigned'; });
@@ -232,7 +249,7 @@
       '<div class="meta">보호자 '+esc(r.phone)+(r.memo ? ' · 남긴 말: '+esc(r.memo) : '')+'</div>';
     if (r.status==='searching') h += '<div class="meta">콜 대상 '+esc(r.offerToName)+' · 남은 시간 <span class="timer" data-ends="'+r.offerEnds+'"></span> · 지금까지 '+r.offeredN+'명에게 보냄</div>';
     if (r.status==='unassigned') h += '<div class="note crit">받을 수 있는 차량이 없습니다. 회원에게 전화해 직접 배정하거나, 「콜 받기」를 켠 차량이 생기면 다시 보내 주세요.</div>';
-    if (r.assignedName) h += '<div class="meta">담당 '+esc(r.assignedName)+(r.km!=null ? ' · 약 '+r.km+'km' : '')+'</div>';
+    if (r.assignedName) h += '<div class="meta">담당 '+esc(r.assignedName)+(r.plate ? ' ('+esc(r.plate)+')' : '')+(r.km!=null ? ' · 약 '+r.km+'km' : '')+'</div>';
     if (open){
       h += '<div class="btns"><button class="btn sm" type="button" data-act="o-edit" data-id="'+esc(r.id)+'">확인 내용 입력</button>';
       if (r.status==='searching' || r.status==='unassigned'){
@@ -290,9 +307,12 @@
     if (S.oPhone) h += phoneForm();
     h += b.reqs.length ? '<div class="reqs">'+b.reqs.map(function(r){ return reqRow(r, b.vehicles); }).join('')+'</div>' : '<div class="empty">아직 들어온 요청이 없습니다.</div>';
     h += '</div>';
-    h += '<div class="sect"><h3>회원 차량</h3><ul class="veh">'+b.vehicles.map(function(v){
+    var waitN = b.vehicles.filter(function(v){ return !v.officer && v.plate && !v.vehOk; }).length;
+    h += '<div class="sect"><h3>회원 차량</h3>'+(waitN ? '<div class="note warn">차량 승인을 기다리는 회원이 '+waitN+'명 있습니다. 확인한 뒤 「승인」을 눌러 주세요.</div>' : '')+'<ul class="veh">'+b.vehicles.map(function(v){
       var cls = v.state==='대기' ? 'ok' : (v.state==='진행 중' ? 'warn' : 'off');
-      return '<li><span>'+esc(v.name)+'<span class="sub"> '+esc(v.role)+(v.area ? ' · '+esc(v.area) : '')+(v.gps ? ' · 현재 위치' : '')+'</span></span><span class="pill '+cls+'">'+esc(v.state)+'</span></li>';
+      var car = v.plate ? esc(v.plate)+' '+esc(v.model) : (v.officer ? '임원(시험용, 차량 등록 없음)' : '차량 미등록');
+      var btn = v.officer || !v.plate ? '' : (v.vehOk ? '<button class="btn sm quiet" type="button" data-act="o-vno" data-id="'+esc(v.id)+'">승인 취소</button>' : '<button class="btn sm primary" type="button" data-act="o-vok" data-id="'+esc(v.id)+'">승인</button>');
+      return '<li'+(!v.officer && v.plate && !v.vehOk ? ' style="border-color:#C77D00"' : '')+'><span style="min-width:0">'+esc(v.name)+'<span class="sub"> '+esc(v.role)+(v.area ? ' · '+esc(v.area) : '')+(v.gps ? ' · 현재 위치' : '')+'</span><span class="sub" style="display:block">'+car+'</span></span><span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none"><span class="pill '+cls+'">'+esc(v.state)+'</span>'+btn+'</span></li>';
     }).join('')+'</ul></div>';
     h += '<div class="sect"><h3>설정</h3><div class="inline"><label for="o-min" class="small">수락 제한 시간</label><select id="o-min" data-fresh="1" style="flex:0 0 auto">'+[1,3,5,10].map(function(n){ return '<option value="'+n+'"'+(n===b.cfg.offerMin?' selected':'')+'>'+n+'분</option>'; }).join('')+'</select>'+
       '<label class="check" for="o-test" style="margin-left:8px"><input type="checkbox" id="o-test" data-fresh="1"'+(b.cfg.test?' checked':'')+'><span>시험 운영 안내 띠 보이기</span></label></div></div>';
@@ -315,7 +335,7 @@
     b.vehicles.forEach(function(v){
       if (!v.pos) return;
       vpos[v.id]=v.pos; pts.push(v.pos);
-      want['v'+v.id] = {pos:v.pos, cls:'mk'+(v.state==='진행 중'?' busy':'')+(v.gps?'':' rough'), txt:'차', size:30, tip:v.name+(v.gps && v.pat ? ' · '+hm(v.pat) : ''), z:1000};
+      want['v'+v.id] = {pos:v.pos, cls:'mk'+(v.state==='진행 중'?' busy':'')+(v.gps?'':' rough'), txt:'차', size:30, tip:(v.plate ? v.plate+' ' : '')+v.name+(v.gps && v.pat ? ' · '+hm(v.pat) : ''), z:1000};
     });
     OM.lines.clearLayers();
     b.reqs.forEach(function(r){
@@ -377,6 +397,7 @@
     switch(a){
       case 'm-toggle':
         var turnOn = !(S.me && S.me.me && S.me.me.on), area = $('#m-area') ? $('#m-area').value : '';
+        if (turnOn && S.me.me && !S.me.me.officer && !(S.me.me.veh && S.me.me.veh.ok)){ S.err='차량을 등록하고 사무국 승인을 받은 뒤에 콜을 받을 수 있습니다.'; renderAll(); return; }
         if (turnOn && !area){ S.err='차량이 있는 지역을 먼저 골라 주세요.'; renderAll(); return; }
         try { localStorage.setItem('kmpfa_call_area', area); } catch(e){}
         S.area = area;
@@ -386,6 +407,14 @@
           locate(function(pos){ act({action:'callOn', on:true, area:area, lat:pos?pos[0]:0, lng:pos?pos[1]:0}); });
         } else act({action:'callOn', on:false, area:area});
         break;
+      case 'v-edit': S.vehEdit=true; S.err=''; renderAll(); break;
+      case 'v-close': S.vehEdit=false; S.err=''; $('#mBody').innerHTML=''; renderAll(); break;
+      case 'v-save':
+        b.disabled=true;
+        act({action:'callVeh', plate:$('#v-plate').value.trim(), model:$('#v-model').value.trim()}).then(function(d){ if (d && d.ok){ S.vehEdit=false; $('#mBody').innerHTML=''; renderAll(); } });
+        break;
+      case 'o-vok': act({action:'callVehOk', emp:id, ok:true}, true); break;
+      case 'o-vno': act({action:'callVehOk', emp:id, ok:false}, true); break;
       case 'm-accept': b.disabled=true; act({action:'callAccept', id:id}); break;
       case 'm-decline': b.disabled=true; act({action:'callDecline', id:id}); break;
       case 'm-step': b.disabled=true; act({action:'callStep', id:id}); break;
