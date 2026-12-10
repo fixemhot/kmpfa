@@ -547,6 +547,7 @@
   <!-- v9 회원 홈 -->
   <div id="v-home" class="wrap hide">
     <div class="hm-hello"><img class="hm-logo" src="" data-logo="1" alt="한국반려동물이동장례협회"><div><div class="hm-n" id="hmName"></div><div class="hm-s" id="hmSub"></div></div></div>
+    <div class="hm-card" id="hmCallCard"><div style="font-size:15px;font-weight:800;color:#2A2724">🚐 콜 연결</div><div style="font-size:12.5px;color:#6A6A72;margin:4px 0 10px;line-height:1.5">콜 받기 · 내 차량 · 맡은 일</div><a class="mini" href="call.html" style="display:inline-block;text-decoration:none">콜 받기 화면 열기 ›</a></div>
     <div class="hm-card" id="hmNotice"></div>
     <div class="hm-card" id="hmLib" style="display:none"></div>
     <div class="hm-card" id="hmPay"></div>
@@ -3420,6 +3421,9 @@
   })();
 })();
 </script>
+<!-- (12/10) 차량 운영회원(외부 업체) 홈: 조직도와 콜 연결만 보이고 나머지 카드는 숨긴다. 서버도 그 자료를 내려주지 않는다 -->
+<style>#hmCallCard{display:none}body.oper #hmCallCard{display:block}body.oper #hmNotice,body.oper #hmLib,body.oper #hmPay,body.oper #hmDraft,body.oper #hmDocs,body.oper #hmField,body.oper #hmSig,body.oper #hmInfo,body.oper #hmRoster,body.oper #callGoWrap{display:none!important}</style>
+<script>(function(){function f(){var on=false;try{var s=JSON.parse(localStorage.getItem("fc_sess")||"null"),d=JSON.parse(localStorage.getItem("fc_data")||"null");on=!!(s&&s.tk&&s.role==="staff"&&d&&d.j&&d.j.role==="staff"&&d.j.me&&d.j.me.oper===true&&d.j.name===s.name);}catch(e){}if(document.body.classList.contains("oper")!==on)document.body.classList.toggle("oper",on);}f();setInterval(f,250);})();</script>
 <!-- (12/9) 이동장례 콜 연결 화면으로 가는 단추: 아래 메뉴가 없는 회원 화면에서만 보입니다 (관리자·임원은 아래 메뉴의 「콜 연결」) -->
 <div id="callGoWrap" style="display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:140px;width:100%;max-width:480px;z-index:9;pointer-events:none;text-align:right;padding:0 12px;box-sizing:border-box"><a href="call.html" style="pointer-events:auto;display:inline-block;background:#7A6247;color:#fff;font-weight:700;font-size:14px;text-decoration:none;padding:10px 15px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.28)">🚐 콜 연결</a></div>
 <script>(function(){function f(){var w=document.getElementById("callGoWrap");if(!w)return;var s=null;try{s=JSON.parse(localStorage.getItem("fc_sess")||"null");}catch(e){}w.style.display=(s&&s.tk&&s.role==="staff"&&!document.body.classList.contains("on-login"))?"block":"none";}f();setInterval(f,1500);})();</script>
