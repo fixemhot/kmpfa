@@ -2804,8 +2804,8 @@ async function handlePost(c, body) {
 // ============ (12/9) 이동장례 콜 연결: 보호자 요청 → 가까운 회원 차량에 콜 → 수락 · 진행 ============
 // 자료는 settings 표의 CALLS 한 칸에 JSON으로 둔다 (이사 시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
 const CALL_PUBLIC = { callNew: 1, callTrack: 1, callCancel: 1, callSupply: 1 };
-const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1, callPos: 1 };
-const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1 };
+const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1, callPos: 1, callVeh: 1 };
+const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1, callVehOk: 1 };
 Object.assign(PUBLIC_ACTIONS, CALL_PUBLIC);
 Object.assign(STAFF_ACTIONS, CALL_MEMBER);
 Object.assign(MANAGER_ACTIONS, CALL_MEMBER, CALL_OFFICE);
@@ -2915,6 +2915,7 @@ async function callState() {
   if (!st.on || typeof st.on !== "object") st.on = {};
   if (!Array.isArray(st.log)) st.log = [];
   st.cfg = Object.assign({ offerMin: 3, gapH: 3, maxKm: 80, test: true }, st.cfg || {});
+  if (!st.veh || typeof st.veh !== "object") st.veh = {}; // 회원별 등록 차량 {plate, model, ok(사무국 승인), at}
   st._pos = pos && typeof pos === "object" ? pos : {};
   Object.keys(st.on).forEach((id)=>{
     const o = st.on[id], q = st._pos[id];
@@ -2930,6 +2931,7 @@ async function callState() {
 }
 async function callSave(st) {
   // 끝난 요청(마침·취소)은 최근 150건만 남긴다
+  if (st.log.length > 120) st.log.length = 120;
   let closed = 0;
   st.reqs = st.reqs.filter((r)=>r.status !== "done" && r.status !== "cancelled" || ++closed <= 150);
   must(await sb.from("settings").upsert({ key: "CALLS", value: JSON.stringify(st, (k, v)=>k === "_pos" ? undefined : v) }));
@@ -2941,6 +2943,7 @@ async function handleCall(c, a, body, W) {
   const canDrive = (x)=>!!x && (OFFICER_RE.test(String(x.role || "")) || /운영회원/.test(String(x.mtype || "")));
   const names = {};
   live.filter(canDrive).forEach((x)=>names[String(x.id)] = String(x.name || "회원"));
+  const isOfficerEmp = (x)=>!!x && OFFICER_RE.test(String(x.role || ""));
   const me = W && W.emp && (W.role === "staff" || W.role === "manager") ? W.emp : null;
   const myId = me ? String(me.id) : "";
   const isOffice = !!W && (W.role === "admin" || W.role === "manager" && !!W.emp && /사무국장|회장|대표/.test(String(W.emp.role || "")));
@@ -2948,6 +2951,18 @@ async function handleCall(c, a, body, W) {
     // 맡은 일이 진행 중이면 콜 받기를 꺼 두었어도 「진행 중」
     if (st.reqs.some((o)=>o.assignedTo === id && CALL_ACTIVE.includes(o.status) && (callIsImm(o) || o.status !== "assigned"))) return "진행 중";
     return st.on[id] && st.on[id].on ? "대기" : "꺼짐";
+  };
+  // 임원은 시험용으로 차량 등록 없이, 운영회원은 차량을 등록하고 사무국 승인을 받아야 콜을 받는다
+  const vehOk = (st, x)=>isOfficerEmp(x) || !!(st.veh[String(x.id)] && st.veh[String(x.id)].ok);
+  const plateOf = (st, id)=>st.veh[id] && st.veh[id].plate || "";
+  const turnOff = (st, id, why)=>{
+    if (st.on[id]) st.on[id].on = false;
+    st.reqs.forEach((r)=>{
+      if (r.status === "searching" && r.offerTo === id) {
+        callLog(st, r, (names[id] || "회원") + " 회원" + why, now);
+        callNextOffer(st, r, names, now);
+      }
+    });
   };
   const offerView = (st, r, id)=>{
     const km = callKm(callPos(st.on[id]), callPos(r));
@@ -2960,7 +2975,7 @@ async function handleCall(c, a, body, W) {
       when: r.when, date: r.date || "", time: r.time || "", memo: r.memo || "", status: r.status, office: r.office || {}, hist: r.hist,
       offerTo: r.offerTo || "", offerToName: r.offerTo ? names[r.offerTo] || "회원" : "", offerEnds: r.offerEnds || 0, offeredN: r.offered.length,
       assignedTo: r.assignedTo || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", km, eta: callEta(km),
-      pos: callPos(r), exact: !!Number(r.lat)
+      plate: r.assignedTo ? plateOf(st, r.assignedTo) : "", pos: callPos(r), exact: !!Number(r.lat)
     };
   };
   const trackView = (st, r)=>{
@@ -2971,6 +2986,7 @@ async function handleCall(c, a, body, W) {
     return {
       id: r.id, created: r.created, status: r.status, hist: r.hist, area: r.area, addr: r.addr, pet: r.pet, size: r.size,
       when: r.when, date: r.date || "", time: r.time || "", assignedName: r.assignedTo ? names[r.assignedTo] || r.assignedName || "회원" : "", km, eta: callEta(km),
+      plate: r.assignedTo ? plateOf(st, r.assignedTo) : "",
       // 차량 위치는 출발한 뒤 도착 전까지만, 이 요청을 맡은 차량 것만 보인다
       veh: moving && o && Number(o.lat) ? { lat: Number(o.lat), lng: Number(o.lng), at: Number(o.pat) || 0 } : null,
       dest: dp ? { lat: dp[0], lng: dp[1], exact: !!Number(r.lat) } : null
@@ -2978,7 +2994,7 @@ async function handleCall(c, a, body, W) {
   };
   const mePayload = (st)=>({
       ok: true, now: Date.now(), office: isOffice, cfg: { offerMin: st.cfg.offerMin, test: !!st.cfg.test },
-      me: me ? { id: myId, name: String(me.name || ""), can: canDrive(me), on: !!(st.on[myId] && st.on[myId].on), area: st.on[myId] && st.on[myId].area || "", gps: !!(st.on[myId] && Number(st.on[myId].lat)), pat: st.on[myId] && Number(st.on[myId].pat) || 0, state: stateOf(st, myId) } : null,
+      me: me ? { id: myId, name: String(me.name || ""), can: canDrive(me), on: !!(st.on[myId] && st.on[myId].on), area: st.on[myId] && st.on[myId].area || "", gps: !!(st.on[myId] && Number(st.on[myId].lat)), pat: st.on[myId] && Number(st.on[myId].pat) || 0, state: stateOf(st, myId), officer: isOfficerEmp(me), veh: st.veh[myId] ? { plate: st.veh[myId].plate, model: st.veh[myId].model, ok: !!st.veh[myId].ok } : null } : null,
       offers: me ? st.reqs.filter((r)=>r.status === "searching" && r.offerTo === myId).map((r)=>offerView(st, r, myId)) : [],
       jobs: me ? st.reqs.filter((r)=>r.assignedTo === myId && CALL_ACTIVE.includes(r.status)).map((r)=>fullView(st, r)) : [],
       doneN: me ? st.reqs.filter((r)=>r.assignedTo === myId && r.status === "done").length : 0
@@ -2990,7 +3006,9 @@ async function handleCall(c, a, body, W) {
         const id = String(x.id), o = st.on[id] || {};
         const state = stateOf(st, id);
         // 꺼 둔 차량의 위치는 내려주지 않는다
-        return { id, name: String(x.name || ""), role: String(x.role || x.mtype || ""), state, area: o.area || "", gps: !!Number(o.lat), at: o.at || 0, pos: state === "꺼짐" ? null : callPos(o), pat: Number(o.pat) || 0 };
+        const v = st.veh[id] || null;
+        return { id, name: String(x.name || ""), role: String(x.role || x.mtype || ""), state, area: o.area || "", gps: !!Number(o.lat), at: o.at || 0, pos: state === "꺼짐" ? null : callPos(o), pat: Number(o.pat) || 0,
+          officer: isOfficerEmp(x), plate: v ? v.plate : "", model: v ? v.model : "", vehOk: !!(v && v.ok) };
       }).sort((p, q)=>(p.state === "꺼짐" ? 1 : 0) - (q.state === "꺼짐" ? 1 : 0) || String(p.name).localeCompare(String(q.name), "ko")),
       log: st.log.slice(0, 40)
     });
@@ -3092,8 +3110,21 @@ async function handleCall(c, a, body, W) {
     let ch = callSweep(st, names, now);
     if (a !== "callMe") {
       if (!me || !canDrive(me)) return { ok: false, error: "콜은 운영회원과 임원만 받을 수 있습니다." };
-      if (a === "callOn") {
+      if (a === "callVeh") {
+        const plate = str(body.plate, 14).replace(/\s+/g, ""), model = str(body.model, 30);
+        if (!/^([가-힣]{2})?\d{2,3}[가-힣]\d{4}$/.test(plate)) return { ok: false, error: "차량 번호를 정확히 적어 주세요. 예) 12가3456" };
+        if (!model) return { ok: false, error: "차종을 적어 주세요. 예) 스타리아" };
+        const old = st.veh[myId];
+        const keep = !!(old && old.ok && old.plate === plate); // 번호가 그대로면 승인 유지
+        st.veh[myId] = { plate, model, ok: keep, at: now };
+        if (!keep) {
+          st.log.unshift({ t: now, id: "차량", text: names[myId] + " 회원이 차량 " + plate + "을(를) 등록했습니다. 승인을 기다립니다." });
+          if (!isOfficerEmp(me) && st.on[myId] && st.on[myId].on) turnOff(st, myId, "의 차량 정보가 바뀌어 콜 받기가 꺼졌습니다");
+        }
+        ch = true;
+      } else if (a === "callOn") {
         const area = str(body.area, 20);
+        if (body.on && !vehOk(st, me)) return { ...mePayload(st), ok: false, error: "차량을 등록하고 사무국 승인을 받은 뒤에 콜을 받을 수 있습니다." };
         if (body.on && !CALL_AREAS[area]) return { ok: false, error: "차량이 있는 지역을 골라 주세요." };
         const la = Number(body.lat), ln = Number(body.lng), gps = la > 33 && la < 39.5 && ln > 124 && ln < 132;
         const old = st.on[myId] || {};
@@ -3149,6 +3180,14 @@ async function handleCall(c, a, body, W) {
     } else if (a === "callCfg") {
       if ([ 1, 3, 5, 10 ].includes(Number(body.offerMin))) st.cfg.offerMin = Number(body.offerMin);
       if (typeof body.test === "boolean") st.cfg.test = body.test;
+      ch = true;
+    } else if (a === "callVehOk") {
+      const id = String(body.emp || "");
+      if (!st.veh[id] || !names[id]) return { ok: false, error: "등록된 차량이 없습니다." };
+      st.veh[id].ok = body.ok === true;
+      st.log.unshift({ t: now, id: "차량", text: names[id] + " 회원 차량 " + st.veh[id].plate + (st.veh[id].ok ? " 승인" : " 승인 취소") });
+      const emp = live.filter((x)=>String(x.id) === id)[0];
+      if (!st.veh[id].ok && !isOfficerEmp(emp) && st.on[id] && st.on[id].on) turnOff(st, id, "의 차량 승인이 취소되어 콜 받기가 꺼졌습니다");
       ch = true;
     } else if (a !== "callBoard") {
       const r = find(st, body.id);
