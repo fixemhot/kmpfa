@@ -12,11 +12,25 @@
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700;800&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
 <link href="css/call.css" rel="stylesheet"/>
+<link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet"/>
 <style>
 a:hover{color:#5E4A34}
 nav a:hover{color:#5E4A34}
 footer a:hover{color:#2A2724}
 :focus-visible{outline:2px solid #7A6247;outline-offset:3px}
+/* 지도 (오픈스트리트맵) */
+.cmap{height:260px;border:1px solid #E2DCD0;border-radius:12px;overflow:hidden;background:#EFEAE0;position:relative;z-index:0;isolation:isolate}
+.cmap.big{height:360px}
+.mk{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:#2F6B4F;color:#fff;font-size:13px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.mk.busy{background:#8A5200}
+.mk.rough{border-style:dashed}
+.mk.req{width:22px;height:22px;border-radius:50%;background:#2F6B4F}
+.mk.req.warn{background:#C77D00}
+.mk.req.crit{background:#A03A2E}
+.mk.dest{width:22px;height:22px;border-radius:50%;background:#A03A2E}
+.leaflet-tooltip{font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:12px;font-weight:500;padding:2px 7px}
+.maplegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8rem;color:#6B6359}
+.maplegend i{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:-1px;border-radius:3px}
 .skip:focus{left:8px}
 @media (min-width:761px) and (max-width:1120px){header.top nav ul{gap:16px!important}}
 @media (max-width:760px){
@@ -100,11 +114,20 @@ footer a:hover{color:#2A2724}
       <button class="btn primary big" type="submit" id="c-submit">장례 요청하기</button>
       <p class="tel">전화 요청: 협회 사무국 <a href="tel:01022929295">010-2292-9295</a></p>
     </form>
-    <div id="cTrack" hidden></div>
+    <div id="cTrack" hidden>
+      <div id="cTop" class="stack"></div>
+      <div id="cMapWrap" class="sect" hidden>
+        <div class="btns" style="justify-content:space-between"><h3>차량 위치</h3><button class="btn sm" type="button" id="cMapFit">지도 맞추기</button></div>
+        <div id="cMap" class="cmap"></div>
+        <p class="small muted" id="cMapMsg" aria-live="polite"></p>
+      </div>
+      <div id="cBottom" class="stack"></div>
+    </div>
   </div>
 </div>
 </section>
 </main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="call-areas.js"></script>
 <script>
 (function(){
@@ -126,7 +149,7 @@ footer a:hover{color:#2A2724}
     return '예약 '+(+p[1])+'월 '+(+p[2])+'일 '+(r.time||'');
   }
   function post(payload){
-    return fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload)}).then(function(r){ return r.json(); });
+    return fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload)}).then(function(r){ return r.json(); }).then(function(j){ if (j && j.now) S.skew = j.now - Date.now(); return j; });
   }
   function load(){ try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch(e){ return null; } }
   function save(v){ try { if (v) localStorage.setItem(KEY, JSON.stringify(v)); else localStorage.removeItem(KEY); } catch(e){} }
@@ -191,24 +214,57 @@ footer a:hover{color:#2A2724}
   var ST_KEY = ['','','assigned','enroute','arrived','service','done'];
   var ST_TXT = {assigned:'배정됨', enroute:'이동 중', arrived:'도착', service:'장례 진행'};
   function histTime(r, st){ for (var i=r.hist.length-1;i>=0;i--) if (r.hist[i].st===st) return r.hist[i].t; return 0; }
+  /* ----- 지도: 출발한 뒤 도착 전까지 담당 차량 위치 ----- */
+  var M = { map:null, veh:null, dest:null, touched:false };
+  function mapReset(){
+    if (M.veh){ M.veh.remove(); M.veh=null; }
+    if (M.dest){ M.dest.remove(); M.dest=null; }
+    M.touched=false;
+  }
+  function mapUpdate(r){
+    var wrap=$('#cMapWrap'), box=$('#cMap'), msg=$('#cMapMsg');
+    if (!r || r.status!=='enroute'){ wrap.hidden=true; return; }
+    wrap.hidden=false;
+    if (!r.veh){ box.hidden=true; $('#cMapFit').hidden=true; msg.textContent='담당 회원의 위치를 아직 받지 못했습니다. 위치가 들어오면 지도에 표시됩니다.'; return; }
+    var age = Math.max(0, Math.round((Date.now()+S.skew-r.veh.at)/60000));
+    var line = (r.km!=null ? '남은 거리 약 '+r.km+'km · 약 '+r.eta+'분 · ' : '')+'차량 위치 '+hm(r.veh.at)+' 기준';
+    if (age>=2) line += ' ('+age+'분 전 위치입니다. 담당 회원이 화면을 잠시 꺼 둔 것일 수 있습니다)';
+    if (r.dest && !r.dest.exact) line += ' · 도착지는 '+r.area+' 중심으로 표시했습니다';
+    if (!window.L){ box.hidden=true; $('#cMapFit').hidden=true; msg.textContent='지도를 불러오지 못했습니다. '+line; return; }
+    box.hidden=false; $('#cMapFit').hidden=false; msg.textContent=line;
+    if (!M.map){
+      M.map = L.map(box, {scrollWheelZoom:false});
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(M.map);
+      M.map.on('dragstart', function(){ M.touched=true; });
+    }
+    var v=[r.veh.lat, r.veh.lng], d = r.dest ? [r.dest.lat, r.dest.lng] : null;
+    if (!M.veh) M.veh = L.marker(v, {icon:L.divIcon({className:'', html:'<div class="mk">차</div>', iconSize:[30,30], iconAnchor:[15,15]}), zIndexOffset:1000}).addTo(M.map).bindTooltip('담당 차량', {permanent:true, direction:'top', offset:[0,-16]});
+    else M.veh.setLatLng(v);
+    if (d){
+      if (!M.dest) M.dest = L.marker(d, {icon:L.divIcon({className:'', html:'<div class="mk dest"></div>', iconSize:[22,22], iconAnchor:[11,11]})}).addTo(M.map).bindTooltip(r.dest.exact ? '계신 곳' : '계신 지역', {permanent:true, direction:'top', offset:[0,-12]});
+      else M.dest.setLatLng(d);
+    }
+    M.map.invalidateSize();
+    if (!M.touched){ if (d) M.map.fitBounds([v,d], {padding:[45,45], maxZoom:16}); else M.map.setView(v, 14); }
+  }
   function render(){
     var r = S.track;
     $('#cForm').hidden = !!r; $('#cTrack').hidden = !r;
-    if (!r) return;
-    var h = '';
+    if (!r){ mapUpdate(null); return; }
+    var top = '', h = '';
     if (r.status==='cancelled'){
-      h += '<div><h1>요청을 취소했습니다</h1><p class="lead">접수 번호 '+esc(r.id)+'</p></div>';
-      h += '<button class="btn primary big" type="button" data-act="new">새 요청 작성</button>';
-      $('#cTrack').innerHTML = h; return;
+      top += '<div><h1>요청을 취소했습니다</h1><p class="lead">접수 번호 '+esc(r.id)+'</p></div>';
+      top += '<button class="btn primary big" type="button" data-act="new">새 요청 작성</button>';
+      $('#cTop').innerHTML = top; $('#cBottom').innerHTML = ''; mapUpdate(null); return;
     }
     var cur = STEP_OF[r.status] || 1;
-    h += '<div><h1>'+(r.status==='done' ? '장례를 마쳤습니다' : '요청이 접수되었습니다')+'</h1><p class="lead">접수 번호 '+esc(r.id)+' · '+hm(r.created)+' 접수</p></div>';
-    if (r.status==='unassigned') h += '<div class="note warn">가까운 차량을 바로 찾지 못했습니다. <b>사무국이 직접 확인해 곧 연락드립니다.</b></div>';
-    if (r.status==='searching') h += '<div class="note">가까운 회원 업체에 요청을 전달하고 있습니다. 이 화면을 닫으셔도 접수는 유지됩니다.</div>';
+    top += '<div><h1>'+(r.status==='done' ? '장례를 마쳤습니다' : '요청이 접수되었습니다')+'</h1><p class="lead">접수 번호 '+esc(r.id)+' · '+hm(r.created)+' 접수</p></div>';
+    if (r.status==='unassigned') top += '<div class="note warn">가까운 차량을 바로 찾지 못했습니다. <b>사무국이 직접 확인해 곧 연락드립니다.</b></div>';
+    if (r.status==='searching') top += '<div class="note">가까운 회원 업체에 요청을 전달하고 있습니다. 이 화면을 닫으셔도 접수는 유지됩니다.</div>';
     if (r.assignedName && r.status!=='done'){
-      h += '<div class="card"><div class="top"><span class="big">담당: '+esc(r.assignedName)+' 회원</span><span class="pill ok">'+(ST_TXT[r.status]||'')+'</span></div><dl class="kv">'+
-        (r.when==='reserve' ? '<dt>방문</dt><dd>'+esc(whenText(r).replace('예약 ',''))+'에 맞춰 출발합니다</dd>' : (r.eta ? '<dt>이동</dt><dd>약 '+r.eta+'분 예상</dd>' : ''))+
-        '</dl><p class="small muted">담당 회원이 곧 전화드립니다.</p></div>';
+      top += '<div class="card"><div class="top"><span class="big">담당: '+esc(r.assignedName)+' 회원</span><span class="pill ok">'+(ST_TXT[r.status]||'')+'</span></div><dl class="kv">'+
+        (r.when==='reserve' && r.status==='assigned' ? '<dt>방문</dt><dd>'+esc(whenText(r).replace('예약 ',''))+'에 맞춰 출발합니다</dd>' : ((r.status==='assigned'||r.status==='enroute') && r.eta ? '<dt>이동</dt><dd>약 '+r.eta+'분 예상'+(r.km!=null ? ' (약 '+r.km+'km)' : '')+'</dd>' : ''))+
+        '</dl>'+(r.status==='assigned' ? '<p class="small muted">담당 회원이 곧 전화드립니다. 출발하면 지도에서 차량 위치를 볼 수 있습니다.</p>' : '')+'</div>';
     }
     h += '<ol class="steps">';
     for (var i=0;i<STEPS.length;i++){
@@ -228,13 +284,14 @@ footer a:hover{color:#2A2724}
       h += '<p class="small muted">차량이 출발한 뒤에는 담당 회원이나 사무국에 전화로 알려 주세요.</p>';
     }
     h += '<p class="err" id="t-err" role="alert" hidden></p><p class="tel">문의: 협회 사무국 <a href="tel:01022929295">010-2292-9295</a></p>';
-    $('#cTrack').innerHTML = h;
+    $('#cTop').innerHTML = top; $('#cBottom').innerHTML = h;
+    mapUpdate(r);
   }
   function poll(){
     if (!S.my || S.busy) return;
     if (S.track && (S.track.status==='done' || S.track.status==='cancelled')) return;
     post({action:'callTrack', id:S.my.id, key:S.my.key}).then(function(r){
-      if (r && r.ok){ S.track=r.track; render(); }
+      if (r && r.ok){ if (r.now) S.skew=r.now-Date.now(); S.track=r.track; render(); }
       else if (r && r.gone){ S.my=null; S.track=null; save(null); render(); supply(); }
     }).catch(function(){});
   }
@@ -244,7 +301,7 @@ footer a:hover{color:#2A2724}
   $('#cTrack').addEventListener('click', function(ev){
     var b = ev.target.closest('[data-act]'); if (!b) return;
     var a = b.getAttribute('data-act');
-    if (a==='new'){ S.my=null; S.track=null; S.askCancel=false; save(null); render(); supply(); window.scrollTo(0,0); return; }
+    if (a==='new'){ mapReset(); S.my=null; S.track=null; S.askCancel=false; save(null); render(); supply(); window.scrollTo(0,0); return; }
     if (a==='cancel'){ S.askCancel=true; render(); return; }
     if (a==='cancel-no'){ S.askCancel=false; render(); return; }
     if (a==='cancel-yes'){
@@ -279,6 +336,7 @@ footer a:hover{color:#2A2724}
     $('#c-resv').hidden = readForm().when!=='reserve';
     supply();
   });
+  $('#cMapFit').addEventListener('click', function(){ M.touched=false; mapUpdate(S.track); });
   $('#c-geo').addEventListener('click', function(){
     var msg=$('#c-geo-msg');
     if (!navigator.geolocation){ msg.textContent='이 기기에서는 위치를 확인할 수 없습니다. 지역을 직접 골라 주세요.'; return; }
