@@ -2822,8 +2822,8 @@ async function handlePost(c, body) {
 // ============ (12/9) 이동장례 콜 연결: 보호자 요청 → 가까운 회원 차량에 콜 → 수락 · 진행 ============
 // 자료는 settings 표의 CALLS 한 칸에 JSON으로 둔다 (이사 시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
 const CALL_PUBLIC = { callNew: 1, callTrack: 1, callCancel: 1, callSupply: 1 };
-const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1, callPos: 1, callVeh: 1, callApply: 1, callApplyDel: 1 };
-const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1, callVehOk: 1, callGrant: 1, callReject: 1, callForms: 1, callFormDel: 1 };
+const CALL_MEMBER = { callMe: 1, callOn: 1, callAccept: 1, callDecline: 1, callStep: 1, callPos: 1, callVeh: 1, callApply: 1, callApplyDel: 1, callBook: 1, callBookAdd: 1, callBookDel: 1 };
+const CALL_OFFICE = { callBoard: 1, callOffice: 1, callAssign: 1, callRecall: 1, callCancelO: 1, callPhone: 1, callCfg: 1, callVehOk: 1, callGrant: 1, callReject: 1, callForms: 1, callFormDel: 1, callBookAll: 1 };
 Object.assign(PUBLIC_ACTIONS, CALL_PUBLIC);
 Object.assign(STAFF_ACTIONS, CALL_MEMBER);
 Object.assign(MANAGER_ACTIONS, CALL_MEMBER, CALL_OFFICE);
@@ -2955,6 +2955,41 @@ async function callSave(st) {
   let closed = 0;
   st.reqs = st.reqs.filter((r)=>r.status !== "done" && r.status !== "cancelled" || ++closed <= 150);
   must(await sb.from("settings").upsert({ key: "CALLS", value: JSON.stringify(st, (k, v)=>k === "_pos" ? undefined : v) }));
+}
+// (12/10) 운영회원 장부: 콜 수입과 지출을 운영회원이 직접 적고, 달마다 결산한다. 사무국도 회원별 결산을 본다.
+// 자료는 settings 표의 CALLBOOK 한 칸 (시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
+const CALL_BOOK_METHODS = [ "현금", "계좌이체", "카드", "기타" ];
+const CALL_BOOK_CATS = [ "유류비", "차량 정비", "소모품", "통행료·주차", "기타" ];
+async function callBookLoad() {
+  const row = must(await sb.from("settings").select("key,value").eq("key", "CALLBOOK").maybeSingle());
+  let bk = null;
+  try {
+    bk = row && row.value ? JSON.parse(row.value) : null;
+  } catch (_e) {}
+  if (!bk || typeof bk !== "object") bk = {};
+  bk.seq = Number(bk.seq) || 0;
+  if (!Array.isArray(bk.items)) bk.items = [];
+  return bk;
+}
+async function callBookSave(bk) {
+  must(await sb.from("settings").upsert({ key: "CALLBOOK", value: JSON.stringify(bk) }));
+}
+function callBookSum(items) {
+  const s = { inN: 0, inAmt: 0, outN: 0, outAmt: 0, net: 0, byMethod: {}, byCat: {} };
+  items.forEach((x)=>{
+    const amt = Number(x.amount) || 0;
+    if (x.kind === "in") {
+      s.inN++;
+      s.inAmt += amt;
+      s.byMethod[x.method] = (s.byMethod[x.method] || 0) + amt;
+    } else {
+      s.outN++;
+      s.outAmt += amt;
+      s.byCat[x.cat] = (s.byCat[x.cat] || 0) + amt;
+    }
+  });
+  s.net = s.inAmt - s.outAmt;
+  return s;
 }
 async function handleCall(c, a, body, W) {
   const now = Date.now();
@@ -3141,6 +3176,88 @@ async function handleCall(c, a, body, W) {
     pos[myId] = { lat: Math.round(la * 1e5) / 1e5, lng: Math.round(ln * 1e5) / 1e5, at: now };
     must(await sb.from("settings").upsert({ key: "CALLPOS", value: JSON.stringify(pos) }));
     return { ok: true, saved: true, now: Date.now() };
+  }
+  if (a === "callBook" || a === "callBookAdd" || a === "callBookDel" || a === "callBookAll") {
+    const kToday = new Date(now + 9 * 3600000).toISOString().slice(0, 10); // 한국 날짜
+    const ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.ym || "")) && String(body.ym) <= kToday.slice(0, 7) ? String(body.ym) : kToday.slice(0, 7);
+    const view = (x)=>({ id: x.id, kind: x.kind, date: x.date, amount: x.amount, method: x.method || "", cat: x.cat || "", memo: x.memo || "", req: x.req || "", reqText: x.reqText || "", file: x.file || null, at: x.at });
+    const order = (p, q)=>(p.date < q.date ? 1 : p.date > q.date ? -1 : q.at - p.at);
+    if (a === "callBookAll") {
+      if (!isOffice) return { ok: false, error: "사무국만 볼 수 있습니다." };
+      const bk = await callBookLoad();
+      const inMonth = bk.items.filter((x)=>String(x.date).slice(0, 7) === ym);
+      const ids = [];
+      inMonth.forEach((x)=>{ if (!ids.includes(x.emp)) ids.push(x.emp); });
+      const rows = ids.map((id)=>({ id, name: allNames[id] || "(명부에 없음)", ...callBookSum(inMonth.filter((x)=>x.emp === id)) })).sort((p, q)=>String(p.name).localeCompare(String(q.name), "ko"));
+      const emp = String(body.emp || "");
+      return { ok: true, now: Date.now(), ym, rows, total: callBookSum(inMonth), emp, items: emp ? inMonth.filter((x)=>x.emp === emp).sort(order).map(view) : null };
+    }
+    if (!me || !canDrive(me)) return { ok: false, error: "운영회원만 쓸 수 있습니다." };
+    const st = await callState();
+    const payload = (bk, extra)=>{
+      const mine = bk.items.filter((x)=>x.emp === myId);
+      const used = {};
+      mine.forEach((x)=>{ if (x.req) used[x.req] = 1; });
+      const inMonth = mine.filter((x)=>String(x.date).slice(0, 7) === ym).sort(order);
+      // 마친 콜 가운데 아직 수입을 적지 않은 것
+      const todo = st.reqs.filter((r)=>r.assignedTo === myId && r.status === "done" && !used[r.id]).map((r)=>({ id: r.id, area: r.area, pet: r.pet, size: r.size, doneAt: r.hist.length ? Number(r.hist[r.hist.length - 1].t) || 0 : 0 }));
+      return { ok: true, now: Date.now(), today: kToday, ym, items: inMonth.map(view), sum: callBookSum(inMonth), todo, methods: CALL_BOOK_METHODS, cats: CALL_BOOK_CATS, ...(extra || {}) };
+    };
+    if (a === "callBook") return payload(await callBookLoad());
+    if (a === "callBookDel") {
+      const bk = await callBookLoad();
+      const i = bk.items.findIndex((x)=>x.id === String(body.id || "") && x.emp === myId);
+      if (i < 0) return payload(bk, { ok: false, error: "이미 지워진 내역입니다." });
+      const gone = bk.items.splice(i, 1)[0];
+      await callBookSave(bk);
+      if (gone.file && gone.file.id) await removeFile(gone.file.id);
+      return payload(bk);
+    }
+    // callBookAdd
+    const kind = String(body.kind || "");
+    if (kind !== "in" && kind !== "out") return { ok: false, error: "수입인지 지출인지 골라 주세요." };
+    const date = String(body.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date + "T00:00:00+09:00")) || new Date(Date.parse(date + "T00:00:00Z")).toISOString().slice(0, 10) !== date) return { ok: false, error: "날짜를 골라 주세요." };
+    if (date > kToday) return { ok: false, error: "오늘보다 뒤의 날짜는 적을 수 없습니다." };
+    if (date < "2026-01-01") return { ok: false, error: "2026년 1월 1일부터 적을 수 있습니다." };
+    const amount = Number(String(body.amount == null ? "" : body.amount).replace(/[,\s원]/g, ""));
+    if (!Number.isInteger(amount) || amount < 1 || amount > 99999999) return { ok: false, error: "금액을 숫자로 적어 주세요." };
+    const item = { id: "", emp: myId, kind, date, amount, memo: str(body.memo, 100), at: now };
+    if (kind === "in") {
+      item.method = String(body.method || "");
+      if (!CALL_BOOK_METHODS.includes(item.method)) return { ok: false, error: "결제 방법을 골라 주세요." };
+      const rid2 = String(body.req || "");
+      if (rid2) {
+        const r = st.reqs.filter((x)=>x.id === rid2 && x.assignedTo === myId && x.status === "done")[0];
+        if (!r) return { ok: false, error: "내가 마친 콜만 고를 수 있습니다." };
+        item.req = r.id;
+        item.reqText = [ r.area, r.pet, r.size ].filter(Boolean).join(" · ");
+      }
+    } else {
+      item.cat = String(body.cat || "");
+      if (!CALL_BOOK_CATS.includes(item.cat)) return { ok: false, error: "지출 항목을 골라 주세요." };
+      if (body.file) {
+        const bad = fileOk(body.file);
+        if (bad) return { ok: false, error: bad };
+        const type = String(body.file.type || "");
+        if (!/^image\/(jpeg|png|webp|gif)$|^application\/pdf$/.test(type)) return { ok: false, error: "영수증은 사진(JPG·PNG)이나 PDF 파일만 올릴 수 있습니다." };
+        // 파일 저장을 먼저 끝낸 뒤에 장부를 읽고 고친다
+        const saved = await saveAtts(c, "운영회원장부/" + (str(me.name, 20) || myId), [ { name: str(body.file.name, 80) || "영수증", type, dataB64: body.file.dataB64 } ]);
+        if (saved[0]) item.file = { id: saved[0].id, name: saved[0].name, url: saved[0].url };
+      }
+    }
+    const bk = await callBookLoad();
+    const fail = async (msg)=>{
+      if (item.file) await removeFile(item.file.id);
+      return payload(bk, { ok: false, error: msg });
+    };
+    if (bk.items.filter((x)=>x.emp === myId).length >= 1500) return await fail("내역이 너무 많습니다. 사무국에 문의해 주세요.");
+    if (item.req && bk.items.some((x)=>x.emp === myId && x.req === item.req)) return await fail("이 콜의 수입은 이미 적었습니다.");
+    bk.seq++;
+    item.id = "B" + bk.seq;
+    bk.items.push(item);
+    await callBookSave(bk);
+    return payload(bk, { saved: item.id });
   }
   if (a === "callApply" || a === "callApplyDel") {
     if (!me) return { ok: false, error: "회원으로 로그인해 주세요." };
