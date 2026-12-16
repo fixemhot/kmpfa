@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>펫동행</title>
+<meta name="robots" content="noindex,nofollow"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg:#F5F2EB; --card:#FFFDF8; --line:#E2DCD0; --ink:#2A2724; --sub:#6B6359;
+  --green:#2F6B4F; --green-d:#24543E; --brown:#7A6247;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:'Noto Sans KR','Malgun Gothic',sans-serif;color:var(--ink);
+  background:var(--bg);line-height:1.6;-webkit-font-smoothing:antialiased;word-break:keep-all;
+  display:flex;flex-direction:column;align-items:center;min-height:100vh;
+}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--brown);outline-offset:3px}
+.wrap{width:100%;max-width:440px;padding:48px 22px 24px;flex:1;display:flex;flex-direction:column}
+
+/* 머리 */
+.brand{text-align:center;margin-bottom:34px}
+.mark{width:56px;height:56px;margin:0 auto 14px;display:block}
+.name{font-family:'Nanum Myeongjo',serif;font-weight:800;font-size:2.1rem;letter-spacing:-.01em}
+.tag{font-family:'Nanum Myeongjo',serif;font-weight:700;font-size:1.05rem;color:var(--brown);margin-top:4px}
+.lead{font-size:.92rem;color:var(--sub);margin-top:12px}
+
+/* 입구 카드 */
+.door{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 20px;margin-bottom:14px}
+.who{font-size:.8rem;font-weight:700;color:var(--brown);letter-spacing:.04em;margin-bottom:4px}
+.door h2{font-size:1.15rem;font-weight:700;margin-bottom:4px}
+.door p{font-size:.88rem;color:var(--sub);margin-bottom:16px}
+.btn{
+  display:block;width:100%;text-align:center;text-decoration:none;border-radius:12px;
+  padding:15px 16px;font-size:1.02rem;font-weight:700;cursor:pointer;border:0;font-family:inherit;
+}
+.btn.main{background:var(--green);color:#fff}
+.btn.main:hover{background:var(--green-d)}
+.btn.line{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
+.btn.line:hover{background:#EFEAE0}
+.more{display:block;text-align:center;font-size:.86rem;color:var(--sub);margin-top:12px;text-decoration:underline;text-underline-offset:3px}
+.more:hover{color:var(--ink)}
+
+/* 아래 */
+.foot{text-align:center;font-size:.75rem;color:#9A9186;padding:26px 0 8px;margin-top:auto}
+.foot a{color:#9A9186;text-decoration:none}
+.foot a:hover{color:var(--sub);text-decoration:underline}
+.foot .sep{margin:0 6px}
+
+/* 준비 중 안내 */
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;
+  background:var(--ink);color:#fff;font-size:.88rem;padding:10px 16px;border-radius:10px;
+  transition:.25s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+  <header class="brand">
+    <!-- 원형 안의 두 발자국: 함께 걷는 길 -->
+    <svg class="mark" viewBox="0 0 56 56" aria-hidden="true">
+      <circle cx="28" cy="28" r="27" fill="#2F6B4F"/>
+      <g fill="#F5F2EB">
+        <ellipse cx="20" cy="35" rx="6.4" ry="5.4"/>
+        <circle cx="13.6" cy="27.4" r="2.6"/><circle cx="18" cy="24.4" r="2.6"/>
+        <circle cx="23.2" cy="24.6" r="2.6"/><circle cx="26.8" cy="28.2" r="2.6"/>
+        <g opacity=".72"><ellipse cx="36.6" cy="24" rx="5.4" ry="4.6"/>
+        <circle cx="31.2" cy="17.4" r="2.2"/><circle cx="35" cy="14.8" r="2.2"/>
+        <circle cx="39.4" cy="15" r="2.2"/><circle cx="42.4" cy="18.2" r="2.2"/></g>
+      </g>
+    </svg>
+    <h1 class="name">펫동행</h1>
+    <div class="tag">가까운 곳에서, 마지막 길을 함께</div>
+    <p class="lead">이동식 화장 차량과 장례식장을 바로 연결해 드립니다.</p>
+  </header>
+
+  <section class="door" aria-labelledby="d1">
+    <div class="who">보호자</div>
+    <h2 id="d1">장례가 필요하신가요?</h2>
+    <p>가입 없이 바로 요청할 수 있습니다. 가장 가까운 차량이나 장례식장을 찾아 드립니다.</p>
+    <a class="btn main" href="../call.html">장례 요청하기</a>
+    <a class="more" href="#" data-soon="보호자 로그인·가입은 준비 중입니다.">보호자 로그인 · 가입</a>
+  </section>
+
+  <section class="door" aria-labelledby="d2">
+    <div class="who">사업주</div>
+    <h2 id="d2">이동식 차량 · 장례식장 운영자</h2>
+    <p>펫동행에 입점하면 주변의 장례 요청을 받고, 정산은 자동으로 받습니다.</p>
+    <a class="btn line" href="#" data-soon="운영자 입점 신청은 준비 중입니다.">운영자 입점 신청</a>
+    <a class="more" href="../staff/">운영자 로그인</a>
+  </section>
+
+  <footer class="foot">
+    펫동행 (준비 중)<span class="sep">·</span><a href="../staff/">관리자</a>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var t=document.getElementById('toast'),h;
+  document.querySelectorAll('[data-soon]').forEach(function(a){
+    a.addEventListener('click',function(e){
+      e.preventDefault();
+      t.textContent=a.getAttribute('data-soon');
+      t.classList.add('on');clearTimeout(h);
+      h=setTimeout(function(){t.classList.remove('on')},2200);
+    });
+  });
+})();
+</script>
+</body>
+</html>

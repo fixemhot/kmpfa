@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /admin/
+Disallow: /petdonghaeng/
 Sitemap: https://kmpfa.or.kr/sitemap.xml
