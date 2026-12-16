@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>관리 | 펫동행</title>
+<meta name="robots" content="noindex,nofollow"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+<link href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet"/>
+<link href="../css/call.css" rel="stylesheet"/>
+<style>
+body{margin:0;background:#F5F2EB;color:#2A2724;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:16px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+.ptop{max-width:960px;margin:0 auto;padding:18px 20px 0;display:flex;align-items:center;justify-content:space-between}
+.pbrand{font-family:'Nanum Myeongjo',serif;font-weight:800;font-size:1.2rem;color:#2A2724;text-decoration:none}
+.pbrand small{font-family:'Noto Sans KR',sans-serif;font-weight:500;font-size:.8rem;color:#6B6359;margin-left:6px}
+section.pmain{padding:14px 0 64px}
+.cwrap{max-width:960px}
+.cwrap .btn.primary{background:#2F6B4F;border-color:#2F6B4F}
+.tabs{display:flex;gap:4px;border-bottom:1px solid #E2DCD0}
+.tabs button{border:0;background:none;padding:10px 14px;font:inherit;font-size:.95rem;color:#6B6359;border-bottom:3px solid transparent;cursor:pointer}
+.tabs button.on{color:#2A2724;font-weight:700;border-bottom-color:#2F6B4F}
+.tabs .cnt{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#A03A2E;color:#fff;font-size:.72rem;line-height:18px;margin-left:4px;text-align:center}
+.it{border:1px solid #E2DCD0;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;background:#fff}
+.it .hd{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.it .nm{font-weight:700}
+.it .mt{font-size:.85rem;color:#6B6359}
+.sumbox{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sumbox div{border:1px solid #E2DCD0;border-radius:12px;padding:10px;text-align:center;font-size:.8rem;color:#6B6359;background:#fff}
+.sumbox b{display:block;font-size:1.05rem;color:#2A2724}
+.loglist{list-style:none;margin:0;padding:0;font-size:.85rem;color:#6B6359}
+.loglist li{padding:4px 0;border-bottom:1px dashed #E2DCD0}
+@media (max-width:560px){.sumbox{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header class="ptop"><a class="pbrand" href="./">펫동행<small>관리</small></a><span class="small muted" id="who"></span></header>
+<main><section class="pmain"><div class="cwrap"><div class="panel">
+  <div id="vNo" hidden>
+    <div><h1>관리 화면</h1><p class="lead">협회 회원앱에 임원 계정으로 로그인한 뒤 이 화면을 다시 열어 주세요.</p></div>
+    <a class="btn primary big" href="../staff/">회원앱 로그인</a>
+  </div>
+  <div id="vMain" hidden>
+    <div class="btns" style="justify-content:space-between"><h1>펫동행 관리</h1><button class="btn sm" type="button" id="reload">새로 고침</button></div>
+    <div class="tabs" role="tablist">
+      <button type="button" data-tab="partners" class="on">입점 업체<span class="cnt" id="c-pend" hidden></span></button>
+      <button type="button" data-tab="books">예약</button>
+      <button type="button" data-tab="settle">정산</button>
+      <button type="button" data-tab="log">기록</button>
+    </div>
+    <p class="err" id="err" role="alert" hidden></p>
+    <div id="tab" class="stack"></div>
+  </div>
+</div></div></section></main>
+<script>
+(function(){
+  'use strict';
+  var API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin + '/api' : 'https://aeiguleovssftmaekoil.supabase.co/functions/v1/api';
+  var SESS=null; try{ SESS=JSON.parse(localStorage.getItem('fc_sess')||'null'); }catch(e){}
+  var D=null, TAB='partners';
+  function $(s){ return document.querySelector(s); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function pad(n){ return (n<10?'0':'')+n; }
+  function dt(t){ var d=new Date(t); return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes()); }
+  function won(n){ return Number(n||0).toLocaleString('ko-KR')+'원'; }
+  function post(p){ p.tk=SESS&&SESS.tk; return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p)}).then(function(r){ return r.json(); }); }
+  var PST={pending:['승인 대기','warn'], approved:['예약 받는 중','ok'], stopped:['중지','crit']};
+  var BST={pending:['확정 기다림','warn'], confirmed:['확정','ok'], done:['이용 완료','off'], rejected:['업체 거절','crit'], cancelled:['보호자 취소','off'], expired:['자동 취소','off']};
+  function load(a, extra){
+    var p={action:a||'pdhBoard'}; if (extra) for (var k in extra) p[k]=extra[k];
+    return post(p).then(function(r){
+      if (r && r.auth || (r && !r.ok && /권한/.test(r.error||''))){ $('#vMain').hidden=true; $('#vNo').hidden=false; return; }
+      if (!r || !r.ok){ var e=$('#err'); e.textContent=(r&&r.error)||'불러오지 못했습니다.'; e.hidden=false; return; }
+      $('#err').hidden=true; D=r; render();
+    }).catch(function(){ var e=$('#err'); e.textContent='연결이 고르지 않습니다.'; e.hidden=false; });
+  }
+  function priced(p){ return ['강아지','고양이','그 밖'].some(function(a){ return p.base && p.base[a] && ['소형','중형','대형'].some(function(s){ return p.base[a][s]>0; }); }); }
+  function render(){
+    var P=D.partners.slice().sort(function(a,b){ return (a.status==='pending'?0:1)-(b.status==='pending'?0:1) || b.at-a.at; });
+    var np=P.filter(function(p){ return p.status==='pending'; }).length, c=$('#c-pend'); c.hidden=!np; c.textContent=np;
+    document.querySelectorAll('.tabs button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-tab')===TAB); });
+    var h='';
+    if (TAB==='partners'){
+      h = P.length ? P.map(function(p){ var s=PST[p.status]||['',''];
+        return '<div class="it"><div class="hd"><span class="nm">'+esc(p.biz)+' <span class="small muted">'+esc(p.id)+'</span></span><span class="pill '+s[1]+'">'+s[0]+'</span></div>'+
+          '<div class="mt">대표 '+esc(p.owner)+' · '+esc(String(p.phone).replace(/(\d{3})(\d{3,4})(\d{4})/,'$1-$2-$3'))+' · 등록번호 '+esc(p.reg)+'</div>'+
+          '<div class="mt">'+esc(p.area)+' '+esc(p.addr)+(p.tel?' · '+esc(p.tel):'')+' · '+esc(p.svc)+'</div>'+
+          '<div class="mt">요금표 '+(priced(p)?'입력됨':'<b style="color:#8A5200">아직 없음</b>')+' · 신청 '+dt(p.at)+'</div>'+
+          '<div class="btns">'+(p.status==='pending'?'<button class="btn primary sm" data-a="pdhApprove" data-p="'+esc(p.id)+'">입점 승인</button>':'')+
+          (p.status==='approved'?'<button class="btn sm danger" data-a="stop" data-p="'+esc(p.id)+'">예약 받기 중지</button>':'')+
+          (p.status==='stopped'?'<button class="btn sm" data-a="open" data-p="'+esc(p.id)+'">다시 열기</button>':'')+'</div></div>'; }).join('')
+        : '<p class="small muted">아직 입점 신청이 없습니다. 장례식장 입점 신청 주소: <b>kmpfa.or.kr/petdonghaeng/partner.html#join</b></p>';
+      h += '<p class="small muted">승인 전에 동물장묘업 등록번호를 국가동물보호정보시스템이나 시·군·구청에서 꼭 확인해 주세요.</p>';
+    }
+    if (TAB==='books'){
+      h = D.books.length ? D.books.map(function(b){ var s=BST[b.status]||['',''];
+        return '<div class="it"><div class="hd"><span class="nm">'+esc(b.date)+' '+esc(b.time)+' · '+esc(b.biz)+'</span><span class="pill '+s[1]+'">'+s[0]+'</span></div>'+
+          '<div class="mt">'+esc(b.id)+' · '+esc(b.pet)+' '+esc(b.size)+' · '+won(b.total)+(b.test?' (시험 결제)':'')+' · 결제 '+dt(b.paidAt)+(b.pickup?' · 운구':'')+'</div>'+
+          (b.refund?'<div class="mt">환불 '+won(b.refund.amount)+' · '+esc(b.refund.why)+'</div>':'')+'</div>'; }).join('')
+        : '<p class="small muted">아직 예약이 없습니다.</p>';
+    }
+    if (TAB==='settle'){
+      var d=D.books.filter(function(b){ return b.status==='done' && b.settle; }), tot=0, fee=0, pay=0, live=0;
+      d.forEach(function(b){ tot+=b.total; fee+=b.settle.fee; pay+=b.settle.payout; });
+      D.books.forEach(function(b){ if (b.status==='pending'||b.status==='confirmed') live+=b.total; });
+      h = '<div class="sumbox"><div>이용 완료 결제액<b>'+won(tot)+'</b></div><div>플랫폼 몫 (20%)<b>'+won(fee)+'</b></div><div>업체 정산액 (80%)<b>'+won(pay)+'</b></div><div>진행 중 예약 결제액<b>'+won(live)+'</b></div></div>';
+      var by={}; d.forEach(function(b){ var k=b.biz; by[k]=by[k]||{n:0,tot:0,pay:0}; by[k].n++; by[k].tot+=b.total; by[k].pay+=b.settle.payout; });
+      h += Object.keys(by).map(function(k){ return '<div class="it"><div class="hd"><span class="nm">'+esc(k)+'</span><span>'+by[k].n+'건</span></div><div class="mt">결제 '+won(by[k].tot)+' · 정산할 금액 <b>'+won(by[k].pay)+'</b></div></div>'; }).join('') || '<p class="small muted">아직 이용 완료된 예약이 없습니다.</p>';
+      h += '<p class="small muted">지금은 시험 결제라 실제로 돈이 오가지 않습니다. 결제대행(PG) 계약 뒤 실제 정산 방식(지급 주기, 분할정산)을 붙입니다.</p>';
+    }
+    if (TAB==='log'){ h = '<ul class="loglist">'+D.log.map(function(l){ return '<li>'+dt(l.t)+' · '+esc(l.text)+'</li>'; }).join('')+'</ul>'; }
+    $('#tab').innerHTML=h;
+  }
+  document.querySelector('.tabs').addEventListener('click', function(ev){ var b=ev.target.closest('[data-tab]'); if (!b) return; TAB=b.getAttribute('data-tab'); render(); });
+  $('#tab').addEventListener('click', function(ev){
+    var b=ev.target.closest('[data-a]'); if (!b) return; var a=b.getAttribute('data-a'), id=b.getAttribute('data-p'); b.disabled=true;
+    if (a==='pdhApprove') load('pdhApprove',{pid:id});
+    if (a==='stop') load('pdhStop',{pid:id, stop:true});
+    if (a==='open') load('pdhStop',{pid:id, stop:false});
+  });
+  $('#reload').addEventListener('click', function(){ load(); });
+  if (!SESS || !SESS.tk || (SESS.role!=='manager' && SESS.role!=='admin')){ $('#vNo').hidden=false; }
+  else { $('#vMain').hidden=false; $('#who').textContent=(SESS.role==='admin'?'관리자':(SESS.name||'임원')); load(); }
+})();
+</script>
+</body>
+</html>

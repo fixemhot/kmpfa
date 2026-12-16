@@ -1406,6 +1406,8 @@ async function handlePost(c, body) {
   const TEST = await c.testMode();
   // (12/9) 이동장례 콜 연결
   if (CALL_PUBLIC[a] || CALL_MEMBER[a] || CALL_OFFICE[a]) return await handleCall(c, a, body, W);
+  // (12/16) 펫동행 고정식 예약
+  if (PDH_PUBLIC[a] || PDH_OFFICE[a]) return await handlePdh(c, a, body, W);
   // ============ (11/9) 홈페이지 일반회원 가입 신청 (로그인 없이) ============
   if (a === "join") {
     const f = body.form || {};
@@ -3478,6 +3480,314 @@ async function handleCall(c, a, body, W) {
   return { ok: false, error: "unknown action" };
 }
 // ============ 콜 연결 끝 ============
+// ============ 펫동행 예약 ============
+// (12/16) 펫동행 고정식 장례식장 예약: 입점 신청·로그인, 요금표·시간 설정, 보호자 예약·결제(시험), 업체 확정·거절·이용 완료,
+// 미확정 2시간 뒤 자동 취소, 사무국 입점 승인. 자료는 settings 표의 PDH 한 칸 (시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
+// 결제는 아직 결제대행(PG) 계약 전이라 시험 결제로만 처리한다 (돈이 오가지 않음, test:true 표시).
+const PDH_PUBLIC = { pdhJoin: 1, pdhLogin: 1, pdhList: 1, pdhBookNew: 1, pdhBookTrack: 1, pdhBookCancel: 1, pdhMe: 1, pdhSave: 1, pdhConfirm: 1, pdhReject: 1, pdhDone: 1 };
+const PDH_OFFICE = { pdhBoard: 1, pdhApprove: 1, pdhStop: 1 };
+Object.assign(PUBLIC_ACTIONS, PDH_PUBLIC);
+Object.assign(MANAGER_ACTIONS, PDH_OFFICE);
+const PDH_PETS = [ "강아지", "고양이", "그 밖" ];
+const PDH_SIZES = [ "소형", "중형", "대형" ];
+const PDH_CONFIRM_MS = 2 * 3600000; // 업체가 이 시간 안에 확정하지 않으면 자동 취소·환불
+const PDH_LEAD_MS = 60 * 60000; // 지금부터 1시간 뒤 시간부터 예약 가능
+const PDH_FEE = 0.2; // 플랫폼 몫 20% (소비자 5% + 업체 15%)
+const PDH_KST = 9 * 3600000;
+function pdhYmd(t) {
+  return new Date(t + PDH_KST).toISOString().slice(0, 10);
+}
+function pdhAt(date, time) {
+  return Date.parse(date + "T" + time + ":00+09:00");
+}
+function pdhMoney(v) {
+  const n = Math.round(Number(v));
+  return n >= 0 && n <= 5000000 ? n : -1;
+}
+async function pdhState() {
+  const row = must(await sb.from("settings").select("key,value").eq("key", "PDH").maybeSingle());
+  let st = null;
+  try {
+    st = row && row.value ? JSON.parse(row.value) : null;
+  } catch (_e) {}
+  if (!st || typeof st !== "object") st = {};
+  st.seq = Number(st.seq) || 0;
+  st.pseq = Number(st.pseq) || 0;
+  if (!st.partners || typeof st.partners !== "object") st.partners = {};
+  if (!Array.isArray(st.books)) st.books = [];
+  if (!Array.isArray(st.log)) st.log = [];
+  return st;
+}
+async function pdhSave(st) {
+  if (st.log.length > 200) st.log.length = 200;
+  // 끝난 예약은 최근 500건만 남긴다 (정산 대상인 이용 완료 건은 정산 전까지 남긴다)
+  let closed = 0;
+  st.books = st.books.filter((b)=>![ "cancelled", "rejected", "expired" ].includes(b.status) || ++closed <= 500);
+  must(await sb.from("settings").upsert({ key: "PDH", value: JSON.stringify(st) }));
+}
+function pdhLog(st, b, text, now) {
+  st.log.unshift({ t: now, id: b ? b.id : "", text });
+  if (b) b.hist.push({ t: now, st: b.status });
+}
+function pdhSweep(st, now) {
+  let ch = false;
+  st.books.forEach((b)=>{
+    if (b.status === "pending" && b.deadline <= now) {
+      b.status = "expired";
+      b.refund = { at: now, amount: b.total, why: "장례식장이 2시간 안에 확정하지 않아 자동 취소" };
+      pdhLog(st, b, b.biz + " 예약이 확정되지 않아 자동 취소·전액 환불했습니다", now);
+      ch = true;
+    }
+  });
+  return ch;
+}
+function pdhTaken(st, pid) {
+  const s = {};
+  st.books.forEach((b)=>{
+    if (b.pid === pid && (b.status === "pending" || b.status === "confirmed")) s[b.date + " " + b.time] = 1;
+  });
+  return s;
+}
+function pdhAvail(st, p, now) {
+  const sl = p.slots || {}, days = Math.min(14, Math.max(1, Number(sl.days) || 3));
+  const from = Math.min(23, Math.max(0, Number(sl.from) || 0)), to = Math.min(24, Math.max(from + 1, Number(sl.to) || 24));
+  const step = Math.min(240, Math.max(30, Number(sl.step) || 60));
+  const taken = pdhTaken(st, p.id), blocks = {};
+  (p.blocks || []).forEach((k)=>blocks[k] = 1);
+  const out = [];
+  for(let d = 0; d < days; d++){
+    const date = pdhYmd(now + d * 86400000), times = [];
+    for(let m = from * 60; m < to * 60; m += step){
+      const t = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+      const k = date + " " + t;
+      times.push({ t, ok: pdhAt(date, t) > now + PDH_LEAD_MS && !taken[k] && !blocks[k] });
+    }
+    out.push({ date, times });
+  }
+  return out;
+}
+function pdhSlotOk(st, p, date, time, now) {
+  return pdhAvail(st, p, now).some((d)=>d.date === date && d.times.some((x)=>x.t === time && x.ok));
+}
+function pdhPriceOf(p, pet, size) {
+  const n = p.base && p.base[pet] ? Number(p.base[pet][size]) : 0;
+  return n > 0 ? n : 0;
+}
+function pdhPublicPartner(st, p, now, pet, size) {
+  return { id: p.id, biz: p.biz, area: p.area, addr: p.addr, tel: p.tel, hours: p.hours, svc: p.svc, note: p.note,
+    price: pdhPriceOf(p, pet, size), opts: p.opts || [], pickup: Number(p.pickup) || 0, avail: pdhAvail(st, p, now) };
+}
+function pdhBookView(b) {
+  return { id: b.id, pid: b.pid, biz: b.biz, area: b.area, addr: b.paddr, tel: b.ptel, pet: b.pet, size: b.size, date: b.date, time: b.time,
+    items: b.items, total: b.total, pickup: b.pickup, addr2: b.addr, method: b.method, status: b.status, created: b.created, paidAt: b.paidAt,
+    deadline: b.deadline, confirmedAt: b.confirmedAt || 0, reason: b.reason || "", refund: b.refund || null, test: !!b.test, hist: b.hist };
+}
+function pdhPartnerView(p) {
+  const o = Object.assign({}, p);
+  delete o.pw;
+  delete o.salt;
+  return o;
+}
+async function handlePdh(c, a, body, W) {
+  const now = Date.now();
+  const str = (v, n)=>String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n);
+  const digits = (v)=>String(v || "").replace(/\D/g, "").slice(0, 11);
+  const ip = String(body._ip || "").replace(/[^0-9a-fA-F.:]/g, "").slice(0, 45) || "none";
+  const st = await pdhState();
+  let ch = pdhSweep(st, now);
+  const done = async (out)=>{
+    if (ch) await pdhSave(st);
+    return out;
+  };
+  // ----- 업체 로그인 확인 -----
+  const pkPartner = async ()=>{
+    const pk = String(body.pk || ""), i = pk.lastIndexOf(".");
+    if (i < 0 || pk.indexOf("pdh~") !== 0) return null;
+    const p = pk.slice(0, i);
+    if (await c.sign(p) !== pk.slice(i + 1)) return null;
+    const x = st.partners[p.slice(4)];
+    return x && x.status !== "deleted" ? x : null;
+  };
+  // ===== 보호자 =====
+  if (a === "pdhList") {
+    const pet = PDH_PETS.includes(body.pet) ? body.pet : "강아지", size = PDH_SIZES.includes(body.size) ? body.size : "소형";
+    const list = Object.values(st.partners).filter((p)=>p.status === "approved" && pdhPriceOf(p, pet, size) > 0).map((p)=>pdhPublicPartner(st, p, now, pet, size));
+    return await done({ ok: true, partners: list, now });
+  }
+  if (a === "pdhBookNew") {
+    const jk = "pdhbook_" + ip;
+    if (await failCount(jk) >= 10) return await done({ ok: false, error: "같은 곳에서 예약이 너무 많습니다. 10분 뒤 다시 시도해 주세요." });
+    const f = body.form || {};
+    const p = st.partners[str(f.pid, 20)];
+    if (!p || p.status !== "approved") return await done({ ok: false, error: "예약할 수 없는 장례식장입니다. 목록에서 다시 골라 주세요." });
+    const pet = str(f.pet, 10), size = str(f.size, 10);
+    if (!PDH_PETS.includes(pet) || !PDH_SIZES.includes(size)) return await done({ ok: false, error: "반려동물과 크기를 골라 주세요." });
+    const base = pdhPriceOf(p, pet, size);
+    if (!base) return await done({ ok: false, error: "이 장례식장은 고르신 반려동물을 받지 않습니다." });
+    const date = str(f.date, 10), time = str(f.time, 5);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return await done({ ok: false, error: "예약 날짜와 시간을 골라 주세요." });
+    if (!pdhSlotOk(st, p, date, time, now)) return await done({ ok: false, taken: true, error: "그 시간은 방금 예약이 찼습니다. 다른 시간을 골라 주세요." });
+    const phone = digits(f.phone);
+    if (phone.length < 9) return await done({ ok: false, error: "연락처를 숫자 9~11자리로 적어 주세요." });
+    const pick = !!f.pickup && Number(p.pickup) > 0, addr = str(f.addr, 100);
+    if (pick && !addr) return await done({ ok: false, error: "운구를 고르셨으면 모시러 갈 주소를 적어 주세요." });
+    if (f.consent !== true) return await done({ ok: false, error: "예약 내용 전달에 동의해 주셔야 예약할 수 있습니다." });
+    const method = [ "card", "kakao", "naver", "toss", "bank" ].includes(f.method) ? f.method : "card";
+    const want = Array.isArray(f.opts) ? f.opts.map(String) : [];
+    const items = [ { n: "기본 개별 화장 (" + pet + " " + size + ")", v: base } ];
+    (p.opts || []).forEach((o)=>{
+      if (want.includes(String(o.id))) items.push({ n: o.name, v: Number(o.price) || 0 });
+    });
+    if (pick) items.push({ n: "운구 (집 → 장례식장)", v: Number(p.pickup) });
+    const total = items.reduce((s, x)=>s + x.v, 0);
+    if (Number(f.total) !== total) return await done({ ok: false, error: "요금이 바뀌었습니다. 예약 화면을 다시 열어 확인해 주세요." });
+    // 결제: PG 계약 전이라 시험 결제로 처리 (실제 결제는 여기서 PG 승인 확인 뒤 예약을 만든다)
+    st.seq++;
+    const b = { id: "R-" + String(st.seq).padStart(4, "0"), key: rid(10) + rid(10), pid: p.id, biz: p.biz, area: p.area, paddr: p.addr, ptel: p.tel,
+      pet, size, date, time, items, total, pickup: pick, addr: pick ? addr : "", phone, memo: str(f.memo, 300), method,
+      status: "pending", created: now, paidAt: now, deadline: now + PDH_CONFIRM_MS, test: true, hist: [] };
+    st.books.unshift(b);
+    pdhLog(st, b, p.biz + " 예약 " + date + " " + time + " (" + total.toLocaleString("ko-KR") + "원 시험 결제)", now);
+    await failAdd(jk);
+    ch = true;
+    return await done({ ok: true, id: b.id, key: b.key, book: pdhBookView(b) });
+  }
+  if (a === "pdhBookTrack" || a === "pdhBookCancel") {
+    const b = st.books.find((x)=>x.id === str(body.id, 12) && x.key === String(body.key || ""));
+    if (!b) return await done({ ok: false, gone: true, error: "예약을 찾을 수 없습니다." });
+    if (a === "pdhBookCancel") {
+      if (b.status !== "pending" && b.status !== "confirmed") return await done({ ok: false, error: "이미 끝났거나 취소된 예약입니다.", book: pdhBookView(b) });
+      if (b.status === "confirmed" && pdhAt(b.date, b.time) - now < 24 * 3600000) return await done({ ok: false, error: "예약 24시간 전부터는 앱에서 취소할 수 없습니다. 장례식장에 전화로 문의해 주세요.", book: pdhBookView(b) });
+      b.status = "cancelled";
+      b.refund = { at: now, amount: b.total, why: "보호자 취소" };
+      pdhLog(st, b, b.biz + " 예약을 보호자가 취소했습니다 (전액 환불)", now);
+      ch = true;
+    }
+    return await done({ ok: true, book: pdhBookView(b), now });
+  }
+  // ===== 장례식장 (입점 업체) =====
+  if (a === "pdhJoin") {
+    const jk = "pdhjoin_" + ip;
+    if (await failCount(jk) >= 5) return await done({ ok: false, error: "같은 곳에서 신청이 너무 많습니다. 10분 뒤 다시 시도해 주세요." });
+    const f = body.form || {};
+    const biz = str(f.biz, 40), owner = str(f.owner, 20), phone = digits(f.phone), pw = String(f.pw || "");
+    if (!biz) return await done({ ok: false, error: "상호를 적어 주세요." });
+    if (!owner) return await done({ ok: false, error: "대표자 이름을 적어 주세요." });
+    if (phone.length < 10) return await done({ ok: false, error: "대표자 휴대폰 번호를 적어 주세요. 로그인할 때 씁니다." });
+    if (pw.length < 6 || pw.length > 40) return await done({ ok: false, error: "비밀번호는 6자 이상으로 정해 주세요." });
+    const area = str(f.area, 20);
+    if (!CALL_AREAS[area]) return await done({ ok: false, error: "장례식장이 있는 지역을 골라 주세요." });
+    const addr = str(f.addr, 100);
+    if (!addr) return await done({ ok: false, error: "장례식장 주소를 적어 주세요." });
+    const reg = str(f.reg, 30);
+    if (!reg) return await done({ ok: false, error: "동물장묘업 등록번호를 적어 주세요." });
+    if (f.consent !== true) return await done({ ok: false, error: "입점 조건과 플랫폼 몫(결제액의 20%)에 동의해 주셔야 신청할 수 있습니다." });
+    if (Object.values(st.partners).some((p)=>p.phone === phone && p.status !== "deleted")) return await done({ ok: false, error: "이미 이 번호로 신청한 업체가 있습니다. 로그인해 주세요." });
+    st.pseq++;
+    const id = "P" + String(st.pseq).padStart(3, "0"), salt = rid(10) + rid(10);
+    st.partners[id] = { id, biz, owner, phone, reg, area, addr, tel: str(f.tel, 20), hours: str(f.hours, 40), svc: str(f.svc, 30) || "화장", note: "",
+      status: "pending", salt, pw: await sha(salt + "|" + pw), base: {}, opts: [], pickup: 0, slots: { days: 3, from: 9, to: 18, step: 60 }, blocks: [], at: now };
+    st.log.unshift({ t: now, id, text: biz + " 입점 신청이 들어왔습니다" });
+    await failAdd(jk);
+    ch = true;
+    return await done({ ok: true, joined: true });
+  }
+  if (a === "pdhLogin") {
+    const phone = digits(body.phone), jk = "pdhlogin_" + phone;
+    if (await failCount(jk) >= 8) return await done({ ok: false, error: "비밀번호를 여러 번 틀렸습니다. 10분 뒤 다시 시도해 주세요." });
+    const p = Object.values(st.partners).find((x)=>x.phone === phone && x.status !== "deleted");
+    if (!p || await sha(p.salt + "|" + String(body.pw || "")) !== p.pw) {
+      await failAdd(jk);
+      return await done({ ok: false, error: "휴대폰 번호나 비밀번호가 맞지 않습니다." });
+    }
+    const pl = "pdh~" + p.id;
+    return await done({ ok: true, pk: pl + "." + await c.sign(pl), name: p.biz });
+  }
+  if (a === "pdhMe" || a === "pdhSave" || a === "pdhConfirm" || a === "pdhReject" || a === "pdhDone") {
+    const p = await pkPartner();
+    if (!p) return await done({ ok: false, auth: true, error: "다시 로그인해 주세요." });
+    if (a === "pdhSave") {
+      const f = body.form || {};
+      p.tel = str(f.tel, 20);
+      p.hours = str(f.hours, 40);
+      p.svc = str(f.svc, 30) || p.svc;
+      p.note = str(f.note, 80);
+      const addr = str(f.addr, 100);
+      if (addr) p.addr = addr;
+      const base = {};
+      for (const pet of PDH_PETS){
+        base[pet] = {};
+        for (const size of PDH_SIZES){
+          const v = pdhMoney(f.base && f.base[pet] ? f.base[pet][size] : 0);
+          if (v < 0) return await done({ ok: false, error: pet + " " + size + " 요금을 0~500만 원 사이 숫자로 적어 주세요." });
+          base[pet][size] = v;
+        }
+      }
+      const opts = [];
+      (Array.isArray(f.opts) ? f.opts : []).slice(0, 8).forEach((o, i)=>{
+        const name = str(o && o.name, 30), price = pdhMoney(o && o.price);
+        if (name && price >= 0) opts.push({ id: "o" + (i + 1), name, price });
+      });
+      const pickup = pdhMoney(f.pickup);
+      if (pickup < 0) return await done({ ok: false, error: "운구 요금을 숫자로 적어 주세요. 운구를 하지 않으면 0을 적어 주세요." });
+      const sl = f.slots || {}, from = Number(sl.from), to = Number(sl.to), step = Number(sl.step), days = Number(sl.days);
+      if (!(from >= 0 && from <= 23 && to > from && to <= 24)) return await done({ ok: false, error: "예약 받는 시간을 다시 골라 주세요." });
+      if (![ 30, 60, 90, 120, 180 ].includes(step)) return await done({ ok: false, error: "예약 간격을 골라 주세요." });
+      if (!(days >= 1 && days <= 14)) return await done({ ok: false, error: "예약 받는 날 수를 골라 주세요." });
+      p.base = base;
+      p.opts = opts;
+      p.pickup = pickup;
+      p.slots = { days, from, to, step };
+      p.blocks = (Array.isArray(f.blocks) ? f.blocks : []).map((k)=>str(k, 16)).filter((k)=>/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(k) && pdhAt(k.slice(0, 10), k.slice(11)) > now - 86400000).slice(0, 300);
+      ch = true;
+    }
+    if (a === "pdhConfirm" || a === "pdhReject" || a === "pdhDone") {
+      const b = st.books.find((x)=>x.id === str(body.id, 12) && x.pid === p.id);
+      if (!b) return await done({ ok: false, error: "예약을 찾을 수 없습니다." });
+      if (a === "pdhConfirm") {
+        if (b.status !== "pending") return await done({ ok: false, error: b.status === "expired" ? "확정 시간이 지나 자동 취소된 예약입니다." : "이미 처리된 예약입니다." });
+        b.status = "confirmed";
+        b.confirmedAt = now;
+        pdhLog(st, b, p.biz + "에서 예약을 확정했습니다", now);
+      } else if (a === "pdhReject") {
+        if (b.status !== "pending" && b.status !== "confirmed") return await done({ ok: false, error: "이미 처리된 예약입니다." });
+        b.status = "rejected";
+        b.reason = str(body.reason, 100) || "장례식장 사정";
+        b.refund = { at: now, amount: b.total, why: "장례식장 거절: " + b.reason };
+        pdhLog(st, b, p.biz + "에서 예약을 받지 못한다고 알렸습니다 (전액 환불)", now);
+      } else {
+        if (b.status !== "confirmed") return await done({ ok: false, error: "확정된 예약만 이용 완료로 바꿀 수 있습니다." });
+        if (pdhAt(b.date, b.time) > now + 3600000) return await done({ ok: false, error: "예약 시간이 지난 뒤에 이용 완료를 눌러 주세요." });
+        b.status = "done";
+        b.doneAt = now;
+        b.settle = { fee: Math.round(b.total * PDH_FEE), payout: b.total - Math.round(b.total * PDH_FEE), paid: false };
+        pdhLog(st, b, p.biz + " 장례를 마쳤습니다 (정산 대상)", now);
+      }
+      ch = true;
+    }
+    const mine = st.books.filter((b)=>b.pid === p.id).slice(0, 200).map((b)=>Object.assign(pdhBookView(b), { phone: b.phone, memo: b.memo, settle: b.settle || null }));
+    return await done({ ok: true, me: pdhPartnerView(p), books: mine, avail: pdhAvail(st, p, now), now });
+  }
+  // ===== 사무국 =====
+  if (PDH_OFFICE[a]) {
+    if (!W || (W.role !== "manager" && W.role !== "admin")) return await done({ ok: false, error: "권한이 없습니다." });
+    if (a === "pdhApprove" || a === "pdhStop") {
+      const p = st.partners[str(body.pid, 20)];
+      if (!p) return await done({ ok: false, error: "업체를 찾을 수 없습니다." });
+      if (a === "pdhApprove") {
+        p.status = "approved";
+        st.log.unshift({ t: now, id: p.id, text: p.biz + " 입점을 승인했습니다" });
+      } else {
+        p.status = body.stop ? "stopped" : "approved";
+        st.log.unshift({ t: now, id: p.id, text: p.biz + (body.stop ? " 예약 받기를 중지했습니다" : " 예약 받기를 다시 열었습니다") });
+      }
+      ch = true;
+    }
+    return await done({ ok: true, partners: Object.values(st.partners).map(pdhPartnerView), books: st.books.slice(0, 300).map((b)=>Object.assign(pdhBookView(b), { settle: b.settle || null })), log: st.log.slice(0, 60), now });
+  }
+  return await done({ ok: false, error: "unknown action" });
+}
+// ============ 펫동행 예약 끝 ============
 Deno.serve(async (req)=>{
   if (req.method === "OPTIONS") return new Response(null, {
     status: 204,
