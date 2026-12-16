@@ -219,7 +219,7 @@ section.pmain{padding:14px 0 64px}
         <div id="pf-partners" class="stack" style="gap:10px"></div>
         <p class="note" id="pf-none" hidden>아직 이 반려동물을 바로 예약받는 입점 장례식장이 없습니다. 아래 장례식장에 전화로 예약해 주세요.</p>
         <p class="note warn" id="pf-plerr" hidden>예약 가능한 장례식장 목록을 불러오지 못했습니다. 잠시 뒤 다시 찾아 주세요.</p>
-        <p class="subhead">그 밖의 허가 장례식장 (전화 예약)</p>
+        <p class="subhead">그 밖의 허가 장례식장 <span class="muted" style="font-weight:400">(시험 예약 · 예시 요금)</span></p>
         <ul class="plist" id="pf-list"></ul>
       </div>
 
@@ -229,6 +229,7 @@ section.pmain{padding:14px 0 64px}
 
     <!-- 5. 예약 (고정식) -->
     <div id="pBook" hidden>
+      <p class="demobar" id="bk-demo" hidden>시험 예약 화면입니다. 이 장례식장은 아직 펫동행에 입점하지 않았고, 요금은 예시입니다. 예약은 장례식장에 전달되지 않습니다.</p>
       <div>
         <h1 id="bk-name"></h1>
         <p class="lead" id="bk-meta"></p>
@@ -302,6 +303,7 @@ section.pmain{padding:14px 0 64px}
 
     <!-- 7. 예약 확인 -->
     <div id="pDone" hidden>
+      <p class="demobar" id="dn-demo" hidden>시험 예약입니다. 장례식장에 전달되지 않았고, 결제도 이뤄지지 않았습니다.</p>
       <div style="text-align:center;display:flex;flex-direction:column;gap:8px">
         <div class="okmark" aria-hidden="true" id="dn-mark">✓</div>
         <h1 id="dn-title">예약과 결제가 끝났습니다</h1>
@@ -472,10 +474,12 @@ section.pmain{padding:14px 0 64px}
     }
     if (S.mode==='fixed'){ renderPartners();
       var list = (F.near.length ? F.near : PLACES.map(function(p){ return {p:p, d:null}; })).slice(0,5);
+      S.find.demoList = list;
       $('#pf-list').innerHTML = list.map(function(x, i){
         var p=x.p;
-        return '<li><div><div class="nm"><span class="no">'+(i+1)+'</span>'+esc(p.name)+'</div><div class="mt">'+esc(p.area)+(x.d!=null ? ' · '+distText(x.d) : '')+' · '+esc(p.svc)+'</div></div>'+
-          (p.tel ? '<a class="btn sm call" href="tel:'+esc(p.tel.replace(/[^0-9]/g,''))+'">전화 걸기</a>' : '<span class="small muted">번호 확인 중</span>')+'</li>';
+        return '<li><div><div class="nm"><span class="no">'+(i+1)+'</span>'+esc(p.name)+'</div><div class="mt">'+esc(p.area)+(x.d!=null ? ' · '+distText(x.d) : '')+' · '+esc(p.svc)+'</div>'+
+          '<div class="mt"><span class="demo" style="margin-left:0">예시 요금</span> '+won(demoPrice(S.find.f))+'부터'+(p.tel ? ' · <a href="tel:'+esc(p.tel.replace(/[^0-9]/g,''))+'">'+esc(p.tel)+'</a>' : '')+'</div></div>'+
+          '<button class="btn primary sm call" type="button" data-demo="'+i+'">예약하기</button></li>';
       }).join('');
     }
     drawFindMap();
@@ -579,6 +583,7 @@ section.pmain{padding:14px 0 64px}
   function renderBook(){
     var B=S.bk, p=B.p, f=S.find.f, F=S.find;
     $('#bk-name').textContent = p.biz;
+    $('#bk-demo').hidden = !p.demo;
     $('#bk-meta').textContent = p.area+(F.me ? ' · '+distText(km(F.me, AREAS[p.area])) : '')+(p.hours?' · '+p.hours:'')+' · '+p.svc;
     $('#bk-days').innerHTML = p.avail.map(function(day, d){ return '<button type="button" data-day="'+d+'" class="'+(d===B.d?'on':'')+'">'+dayLabelDate(day.date)+'<small>'+dateLong(day.date).replace(/\(.\)/,'')+'</small></button>'; }).join('');
     var ss=(p.avail[B.d]||{times:[]}).times;
@@ -586,7 +591,7 @@ section.pmain{padding:14px 0 64px}
     $('#bk-slots').innerHTML = ss.map(function(s){ return '<button type="button" data-slot="'+s.t+'" class="'+(s.t===B.t?'on':'')+'"'+(s.ok?'':' disabled')+'>'+s.t+'</button>'; }).join('');
     $('#bk-slot-msg').textContent = ss.some(function(s){ return s.ok; }) ? '줄이 그어진 시간은 예약이 찼거나 받지 않는 시간입니다.' : '이 날은 남은 시간이 없습니다. 다른 날을 골라 주세요.';
     $('#bk-base-name').textContent='기본 개별 화장 ('+f.pet+' '+f.size+')';
-    $('#bk-base-price').textContent=won(p.price);
+    $('#bk-base-price').textContent=won(p.price)+(p.demo?' (예시)':'');
     $('#bk-opts').innerHTML = (p.opts||[]).length ? p.opts.map(function(o){ return '<label class="chk" for="bk-o-'+o.id+'"><span class="l"><input type="checkbox" id="bk-o-'+o.id+'" data-opt="'+o.id+'"'+(B.opts[o.id]?' checked':'')+'>'+esc(o.name)+'</span><span class="pr">+'+won(o.price)+'</span></label>'; }).join('') : '<p class="small muted">추가 상품이 없습니다.</p>';
     $('#bk-pickwrap').hidden = !(p.pickup>0);
     $('#bk-pick-price').textContent='+'+won(p.pickup);
@@ -612,6 +617,29 @@ section.pmain{padding:14px 0 64px}
     show('#pPay'); window.scrollTo(0,0);
   });
 
+
+  /* ===== 입점 전 업체 시험 예약 (화면 안에서만, 서버·업체에 전달되지 않음) ===== */
+  var DEMO_BASE={'강아지':{'소형':250000,'중형':350000,'대형':500000},'고양이':{'소형':250000,'중형':320000,'대형':450000},'그 밖':{'소형':85000,'중형':100000,'대형':150000}};
+  function demoPrice(f){ return (DEMO_BASE[f.pet]||DEMO_BASE['강아지'])[f.size]||0; }
+  function demoAvail(){
+    var out=[], now=Date.now();
+    for (var d=0; d<3; d++){
+      var t=new Date(); t.setHours(0,0,0,0); t.setDate(t.getDate()+d);
+      var date=t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()), times=[];
+      for (var m=9*60; m<20*60; m+=90){ var at=t.getTime()+m*60000; times.push({t:pad(Math.floor(m/60))+':'+pad(m%60), ok: at>now+3600000}); }
+      out.push({date:date, times:times});
+    }
+    return out;
+  }
+  function demoPartner(pl){
+    var f=S.find.f;
+    return {id:'demo', demo:true, biz:pl.name, area:pl.area, addr:'', tel:pl.tel, hours:'', svc:pl.svc, note:'', price:demoPrice(f),
+      opts:[{id:'o1', name:'추모식 (빈소 30분)', price:100000},{id:'o2', name:'고급 유골함', price:50000}], pickup:50000, avail:demoAvail()};
+  }
+  $('#pf-list').addEventListener('click', function(ev){
+    var b=ev.target.closest('[data-demo]'); if (!b) return;
+    var x=(S.find.demoList||[])[+b.getAttribute('data-demo')]; if (x) openBook(demoPartner(x.p));
+  });
   /* 결제: 결제대행사(PG) 계약 전이라 서버가 시험 결제로 예약을 만듭니다 (돈이 나가지 않음).
      PG 계약 뒤에는 여기서 PG 결제창을 먼저 띄우고, 결제 승인 번호를 서버에 넘겨 서버가 승인을 확인한 뒤 예약을 만들도록 바꿉니다. */
   var MNAME={card:'신용·체크카드', kakao:'카카오페이', naver:'네이버페이', toss:'토스페이', bank:'계좌이체'};
@@ -624,6 +652,16 @@ section.pmain{padding:14px 0 64px}
     var opts=Object.keys(B.opts).filter(function(k){ return B.opts[k]; });
     var form={pid:B.p.id, pet:f.pet, size:f.size, date:B.p.avail[B.d].date, time:B.t, opts:opts, pickup:B.pick, addr:B.addr, phone:B.phone, memo:B.memo, consent:true, method:m, total:T.tot};
     btn.disabled=true; btn.textContent='결제 진행 중';
+    if (B.p.demo){
+      setTimeout(function(){
+        btn.disabled=false; btn.textContent=won(T.tot)+' 결제하기';
+        var now=Date.now();
+        S.bkSaved=null; S.book={id:'T-'+String(now).slice(-4), demo:true, biz:B.p.biz, area:B.p.area, addr:'', tel:B.p.tel, pet:f.pet, size:f.size, date:form.date, time:form.time,
+          items:T.items, total:T.tot, pickup:B.pick, addr2:B.addr, method:m, status:'pending', created:now, paidAt:now, deadline:now+2*3600000, confirmedAt:0, test:true};
+        renderDone(); show('#pDone'); window.scrollTo(0,0);
+      }, 900);
+      return;
+    }
     post({action:'pdhBookNew', form:form}).then(function(r){
       btn.disabled=false; btn.textContent=won(T.tot)+' 결제하기';
       if (!r || !r.ok){
@@ -652,6 +690,7 @@ section.pmain{padding:14px 0 64px}
     $('#dn-mark').textContent = closed ? '!' : '✓'; $('#dn-mark').style.background = closed ? '#A03A2E' : '#2F6B4F';
     $('#dn-lead').textContent='예약 번호 '+b.id+' · '+hm(b.paidAt)+' 결제'+(b.test?' (시험 결제)':'');
     var note=$('#dn-note');
+    $('#dn-demo').hidden=!b.demo;
     if (b.status==='pending'){ var left=Math.max(0, Math.ceil((b.deadline-Date.now())/60000)); note.className='note'; note.innerHTML='<b>'+esc(b.biz)+'</b>에서 예약을 확인하고 있습니다. '+left+'분 안에 확정되지 않으면 자동 취소되고 전액 환불됩니다.'; }
     else if (b.status==='confirmed'){ note.className='note ok'; note.innerHTML='<b>'+esc(b.biz)+'</b>에서 예약을 확정했습니다. 예약 시간에 맞춰 '+(b.pickup?'모시러 갑니다.':'방문해 주세요.'); }
     else if (b.status==='done'){ note.className='note'; note.textContent='함께해 주셔서 고맙습니다. 아이가 편히 쉬기를 바랍니다.'; }
@@ -676,7 +715,9 @@ section.pmain{padding:14px 0 64px}
   function startBookPoll(){ clearInterval(S.btimer); S.btimer=setInterval(function(){ if (!document.hidden && S.book && (S.book.status==='pending'||S.book.status==='confirmed')) bookPoll(); }, 15000); }
   $('#dn-cancel').addEventListener('click', function(){
     if (!S.askBk){ S.askBk=true; this.textContent='정말 취소할까요? 한 번 더 누르면 취소됩니다'; return; }
-    var btn=this; btn.disabled=true;
+    var btn=this;
+    if (S.book && S.book.demo){ S.askBk=false; btn.textContent='예약 취소'; S.book.status='cancelled'; S.book.refund={amount:S.book.total}; renderDone(); window.scrollTo(0,0); return; }
+    btn.disabled=true;
     post({action:'pdhBookCancel', id:S.bkSaved.id, key:S.bkSaved.key}).then(function(r){
       btn.disabled=false; S.askBk=false; btn.textContent='예약 취소';
       if (r && r.book) S.book=r.book;
