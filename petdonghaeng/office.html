@@ -84,7 +84,7 @@ section.pmain{padding:14px 0 64px}
       h = P.length ? P.map(function(p){ var s=PST[p.status]||['',''];
         return '<div class="it"><div class="hd"><span class="nm">'+esc(p.biz)+' <span class="small muted">'+esc(p.id)+'</span></span><span class="pill '+s[1]+'">'+s[0]+'</span></div>'+
           '<div class="mt">대표 '+esc(p.owner)+' · '+esc(String(p.phone).replace(/(\d{3})(\d{3,4})(\d{4})/,'$1-$2-$3'))+' · 등록번호 '+esc(p.reg)+'</div>'+
-          '<div class="mt">'+esc(p.area)+' '+esc(p.addr)+(p.tel?' · '+esc(p.tel):'')+' · '+esc(p.svc)+'</div>'+
+          '<div class="mt"><b>'+(p.kind==='mobile'?'이동식':'고정식')+'</b> · '+esc(p.area)+' '+esc(p.addr)+(p.tel?' · '+esc(p.tel):'')+' · '+esc(p.svc)+(p.kind==='mobile'?' · 다니는 곳: '+esc((p.cover||[]).join(', ')):'')+'</div>'+
           '<div class="mt">요금표 '+(priced(p)?'입력됨':'<b style="color:#8A5200">아직 없음</b>')+' · 신청 '+dt(p.at)+'</div>'+
           '<div class="btns">'+(p.status==='pending'?'<button class="btn primary sm" data-a="pdhApprove" data-p="'+esc(p.id)+'">입점 승인</button>':'')+
           (p.status==='approved'?'<button class="btn sm danger" data-a="stop" data-p="'+esc(p.id)+'">예약 받기 중지</button>':'')+
@@ -95,7 +95,7 @@ section.pmain{padding:14px 0 64px}
     if (TAB==='books'){
       h = D.books.length ? D.books.map(function(b){ var s=BST[b.status]||['',''];
         return '<div class="it"><div class="hd"><span class="nm">'+esc(b.date)+' '+esc(b.time)+' · '+esc(b.biz)+'</span><span class="pill '+s[1]+'">'+s[0]+'</span></div>'+
-          '<div class="mt">'+esc(b.id)+' · '+esc(b.pet)+' '+esc(b.size)+' · '+won(b.total)+(b.test?' (시험 결제)':'')+' · 결제 '+dt(b.paidAt)+(b.pickup?' · 운구':'')+'</div>'+
+          '<div class="mt">'+(b.kind==='mobile'?'이동식 · ':'')+esc(b.id)+' · '+esc(b.pet)+' '+esc(b.size)+' · '+won(b.total)+(b.test?' (시험 결제)':'')+' · 결제 '+dt(b.paidAt)+(b.pickup?' · 운구':'')+'</div>'+
           (b.refund?'<div class="mt">환불 '+won(b.refund.amount)+' · '+esc(b.refund.why)+'</div>':'')+'</div>'; }).join('')
         : '<p class="small muted">아직 예약이 없습니다.</p>';
     }

@@ -3484,6 +3484,7 @@ async function handleCall(c, a, body, W) {
 // (12/16) 펫동행 고정식 장례식장 예약: 입점 신청·로그인, 요금표·시간 설정, 보호자 예약·결제(시험), 업체 확정·거절·이용 완료,
 // 미확정 2시간 뒤 자동 취소, 사무국 입점 승인. 자료는 settings 표의 PDH 한 칸 (시험 운영용). 정식 운영 전에 전용 표로 옮길 것.
 // 결제는 아직 결제대행(PG) 계약 전이라 시험 결제로만 처리한다 (돈이 오가지 않음, test:true 표시).
+// (12/17) 업체 종류 kind: fixed(고정식 장례식장) / mobile(이동식 화장차량). 이동식은 cover(서비스 시·군·구)에 든 지역 보호자에게만 보이고, 방문 주소를 받는다.
 const PDH_PUBLIC = { pdhJoin: 1, pdhLogin: 1, pdhList: 1, pdhBookNew: 1, pdhBookTrack: 1, pdhBookCancel: 1, pdhMe: 1, pdhSave: 1, pdhConfirm: 1, pdhReject: 1, pdhDone: 1 };
 const PDH_OFFICE = { pdhBoard: 1, pdhApprove: 1, pdhStop: 1 };
 Object.assign(PUBLIC_ACTIONS, PDH_PUBLIC);
@@ -3574,11 +3575,11 @@ function pdhPriceOf(p, pet, size) {
   return n > 0 ? n : 0;
 }
 function pdhPublicPartner(st, p, now, pet, size) {
-  return { id: p.id, biz: p.biz, area: p.area, addr: p.addr, tel: p.tel, hours: p.hours, svc: p.svc, note: p.note,
+  return { id: p.id, kind: p.kind || "fixed", cover: p.cover || [], biz: p.biz, area: p.area, addr: p.addr, tel: p.tel, hours: p.hours, svc: p.svc, note: p.note,
     price: pdhPriceOf(p, pet, size), opts: p.opts || [], pickup: Number(p.pickup) || 0, avail: pdhAvail(st, p, now) };
 }
 function pdhBookView(b) {
-  return { id: b.id, pid: b.pid, biz: b.biz, area: b.area, addr: b.paddr, tel: b.ptel, pet: b.pet, size: b.size, date: b.date, time: b.time,
+  return { id: b.id, pid: b.pid, kind: b.kind || "fixed", varea: b.varea || "", biz: b.biz, area: b.area, addr: b.paddr, tel: b.ptel, pet: b.pet, size: b.size, date: b.date, time: b.time,
     items: b.items, total: b.total, pickup: b.pickup, addr2: b.addr, method: b.method, status: b.status, created: b.created, paidAt: b.paidAt,
     deadline: b.deadline, confirmedAt: b.confirmedAt || 0, reason: b.reason || "", refund: b.refund || null, test: !!b.test, hist: b.hist };
 }
@@ -3611,7 +3612,9 @@ async function handlePdh(c, a, body, W) {
   // ===== 보호자 =====
   if (a === "pdhList") {
     const pet = PDH_PETS.includes(body.pet) ? body.pet : "강아지", size = PDH_SIZES.includes(body.size) ? body.size : "소형";
-    const list = Object.values(st.partners).filter((p)=>p.status === "approved" && pdhPriceOf(p, pet, size) > 0).map((p)=>pdhPublicPartner(st, p, now, pet, size));
+    const kind = body.kind === "mobile" ? "mobile" : "fixed", area = str(body.area, 20);
+    const list = Object.values(st.partners).filter((p)=>p.status === "approved" && (p.kind || "fixed") === kind && pdhPriceOf(p, pet, size) > 0 &&
+      (kind !== "mobile" || (p.cover || []).includes(area))).map((p)=>pdhPublicPartner(st, p, now, pet, size));
     return await done({ ok: true, partners: list, now });
   }
   if (a === "pdhBookNew") {
@@ -3629,12 +3632,15 @@ async function handlePdh(c, a, body, W) {
     if (!pdhSlotOk(st, p, date, time, now)) return await done({ ok: false, taken: true, error: "그 시간은 방금 예약이 찼습니다. 다른 시간을 골라 주세요." });
     const phone = digits(f.phone);
     if (phone.length < 9) return await done({ ok: false, error: "연락처를 숫자 9~11자리로 적어 주세요." });
-    const pick = !!f.pickup && Number(p.pickup) > 0, addr = str(f.addr, 100);
+    const mobile = p.kind === "mobile", varea = str(f.area, 20);
+    const pick = !mobile && !!f.pickup && Number(p.pickup) > 0, addr = str(f.addr, 100);
+    if (mobile && !(p.cover || []).includes(varea)) return await done({ ok: false, error: "이 업체는 계신 지역에 가지 않습니다. 목록에서 다시 골라 주세요." });
+    if (mobile && !addr) return await done({ ok: false, error: "차량이 찾아갈 주소를 적어 주세요." });
     if (pick && !addr) return await done({ ok: false, error: "운구를 고르셨으면 모시러 갈 주소를 적어 주세요." });
     if (f.consent !== true) return await done({ ok: false, error: "예약 내용 전달에 동의해 주셔야 예약할 수 있습니다." });
     const method = [ "card", "kakao", "naver", "toss", "bank" ].includes(f.method) ? f.method : "card";
     const want = Array.isArray(f.opts) ? f.opts.map(String) : [];
-    const items = [ { n: "기본 개별 화장 (" + pet + " " + size + ")", v: base } ];
+    const items = [ { n: (mobile ? "이동식 개별 화장 (" : "기본 개별 화장 (") + pet + " " + size + ")", v: base } ];
     (p.opts || []).forEach((o)=>{
       if (want.includes(String(o.id))) items.push({ n: o.name, v: Number(o.price) || 0 });
     });
@@ -3644,7 +3650,7 @@ async function handlePdh(c, a, body, W) {
     // 결제: PG 계약 전이라 시험 결제로 처리 (실제 결제는 여기서 PG 승인 확인 뒤 예약을 만든다)
     st.seq++;
     const b = { id: "R-" + String(st.seq).padStart(4, "0"), key: rid(10) + rid(10), pid: p.id, biz: p.biz, area: p.area, paddr: p.addr, ptel: p.tel,
-      pet, size, date, time, items, total, pickup: pick, addr: pick ? addr : "", phone, memo: str(f.memo, 300), method,
+      pet, size, date, time, items, total, pickup: pick, addr: pick || mobile ? addr : "", kind: mobile ? "mobile" : "fixed", varea: mobile ? varea : "", phone, memo: str(f.memo, 300), method,
       status: "pending", created: now, paidAt: now, deadline: now + PDH_CONFIRM_MS, test: true, hist: [] };
     st.books.unshift(b);
     pdhLog(st, b, p.biz + " 예약 " + date + " " + time + " (" + total.toLocaleString("ko-KR") + "원 시험 결제)", now);
@@ -3681,13 +3687,16 @@ async function handlePdh(c, a, body, W) {
     if (!addr) return await done({ ok: false, error: "장례식장 주소를 적어 주세요." });
     const reg = str(f.reg, 30);
     if (!reg) return await done({ ok: false, error: "동물장묘업 등록번호를 적어 주세요." });
+    const kind = f.kind === "mobile" ? "mobile" : "fixed";
+    const cover = kind === "mobile" ? (Array.isArray(f.cover) ? f.cover : []).map((x)=>str(x, 20)).filter((x, i, a)=>CALL_AREAS[x] && a.indexOf(x) === i).slice(0, 40) : [];
+    if (kind === "mobile" && !cover.length) return await done({ ok: false, error: "차량이 가는 지역(시·군·구)을 하나 이상 골라 주세요." });
     if (f.consent !== true) return await done({ ok: false, error: "입점 조건과 플랫폼 몫(결제액의 20%)에 동의해 주셔야 신청할 수 있습니다." });
     if (Object.values(st.partners).some((p)=>p.phone === phone && p.status !== "deleted")) return await done({ ok: false, error: "이미 이 번호로 신청한 업체가 있습니다. 로그인해 주세요." });
     st.pseq++;
     const id = "P" + String(st.pseq).padStart(3, "0"), salt = rid(10) + rid(10);
-    st.partners[id] = { id, biz, owner, phone, reg, area, addr, tel: str(f.tel, 20), hours: str(f.hours, 40), svc: str(f.svc, 30) || "화장", note: "",
+    st.partners[id] = { id, kind, cover, biz, owner, phone, reg, area, addr, tel: str(f.tel, 20), hours: str(f.hours, 40), svc: str(f.svc, 30) || "화장", note: "",
       status: "pending", salt, pw: await sha(salt + "|" + pw), base: {}, opts: [], pickup: 0, slots: { days: 3, from: 9, to: 18, step: 60 }, blocks: [], at: now };
-    st.log.unshift({ t: now, id, text: biz + " 입점 신청이 들어왔습니다" });
+    st.log.unshift({ t: now, id, text: biz + (kind === "mobile" ? " (이동식)" : "") + " 입점 신청이 들어왔습니다" });
     await failAdd(jk);
     ch = true;
     return await done({ ok: true, joined: true });
@@ -3728,7 +3737,12 @@ async function handlePdh(c, a, body, W) {
         const name = str(o && o.name, 30), price = pdhMoney(o && o.price);
         if (name && price >= 0) opts.push({ id: "o" + (i + 1), name, price });
       });
-      const pickup = pdhMoney(f.pickup);
+      const pickup = p.kind === "mobile" ? 0 : pdhMoney(f.pickup);
+      if (p.kind === "mobile") {
+        const cover = (Array.isArray(f.cover) ? f.cover : []).map((x)=>str(x, 20)).filter((x, i, a)=>CALL_AREAS[x] && a.indexOf(x) === i).slice(0, 40);
+        if (!cover.length) return await done({ ok: false, error: "차량이 가는 지역을 하나 이상 골라 주세요." });
+        p.cover = cover;
+      }
       if (pickup < 0) return await done({ ok: false, error: "운구 요금을 숫자로 적어 주세요. 운구를 하지 않으면 0을 적어 주세요." });
       const sl = f.slots || {}, from = Number(sl.from), to = Number(sl.to), step = Number(sl.step), days = Number(sl.days);
       if (!(from >= 0 && from <= 23 && to > from && to <= 24)) return await done({ ok: false, error: "예약 받는 시간을 다시 골라 주세요." });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>장례식장 | 펫동행</title>
+<title>입점 업체 | 펫동행</title>
 <meta name="robots" content="noindex,nofollow"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
@@ -51,6 +51,11 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
 .blk button.bk{background:#E3F0E8;border-color:#B8D5C3;color:#2F6B4F;cursor:default}
 .blk button:disabled{opacity:.45;cursor:default}
 .svcs{display:flex;gap:6px;flex-wrap:wrap}
+.cover{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow:auto;border:1px solid #E2DCD0;border-radius:10px;padding:10px}
+.cover .sd{font-size:.8rem;font-weight:700;color:#6B6359}
+.cover .gs{display:flex;flex-wrap:wrap;gap:5px}
+.cover label{display:flex;gap:4px;align-items:center;border:1px solid #D6CEC0;border-radius:8px;padding:4px 8px;font-size:.84rem;cursor:pointer;background:#fff}
+.cover label:has(input:checked){border-color:#2F6B4F;background:#EEF5F0}
 .svcs label{display:flex;gap:6px;align-items:center;border:1px solid #D6CEC0;border-radius:10px;padding:8px 12px;font-size:.9rem;cursor:pointer}
 .sumbox{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .sumbox div{border:1px solid #E2DCD0;border-radius:12px;padding:10px;text-align:center;font-size:.8rem;color:#6B6359}
@@ -60,7 +65,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
 </head>
 <body>
 <header class="ptop">
-  <a class="pbrand" href="./"><svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="#2F6B4F"/><g fill="#F5F2EB"><ellipse cx="20" cy="35" rx="6.4" ry="5.4"/><circle cx="13.6" cy="27.4" r="2.6"/><circle cx="18" cy="24.4" r="2.6"/><circle cx="23.2" cy="24.6" r="2.6"/><circle cx="26.8" cy="28.2" r="2.6"/><g opacity=".72"><ellipse cx="36.6" cy="24" rx="5.4" ry="4.6"/><circle cx="31.2" cy="17.4" r="2.2"/><circle cx="35" cy="14.8" r="2.2"/><circle cx="39.4" cy="15" r="2.2"/><circle cx="42.4" cy="18.2" r="2.2"/></g></g></svg><span>펫동행 <small>장례식장</small></span></a>
+  <a class="pbrand" href="./"><svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="#2F6B4F"/><g fill="#F5F2EB"><ellipse cx="20" cy="35" rx="6.4" ry="5.4"/><circle cx="13.6" cy="27.4" r="2.6"/><circle cx="18" cy="24.4" r="2.6"/><circle cx="23.2" cy="24.6" r="2.6"/><circle cx="26.8" cy="28.2" r="2.6"/><g opacity=".72"><ellipse cx="36.6" cy="24" rx="5.4" ry="4.6"/><circle cx="31.2" cy="17.4" r="2.2"/><circle cx="35" cy="14.8" r="2.2"/><circle cx="39.4" cy="15" r="2.2"/><circle cx="42.4" cy="18.2" r="2.2"/></g></g></svg><span>펫동행 <small>입점 업체</small></span></a>
   <div class="r"><span id="whoami"></span><button class="btn quiet" type="button" id="logout" hidden>로그아웃</button></div>
 </header>
 <main>
@@ -70,18 +75,24 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
 
     <!-- 로그인 -->
     <form id="vLogin" novalidate hidden>
-      <div><h1>장례식장 로그인</h1><p class="lead">펫동행에 입점한 장례식장이 예약을 받고 요금표를 관리하는 곳입니다.</p></div>
+      <div><h1>입점 업체 로그인</h1><p class="lead">펫동행에 입점한 장례식장과 이동식 화장차량 업체가 예약을 받고 요금표를 관리하는 곳입니다.</p></div>
       <div class="field"><label for="l-phone">대표자 휴대폰 번호</label><input id="l-phone" type="tel" inputmode="tel" autocomplete="username" placeholder="010-0000-0000"></div>
       <div class="field"><label for="l-pw">비밀번호</label><input id="l-pw" type="password" autocomplete="current-password" style="width:100%;padding:11px 12px;border:1px solid #D6CEC0;border-radius:10px;font-size:16px"></div>
       <p class="err" id="l-err" role="alert" hidden></p>
       <button class="btn primary big" type="submit">로그인</button>
       <p class="tel">아직 입점하지 않으셨나요? <a href="#join">입점 신청</a></p>
-      <p class="tel">이동식 차량 운영자는 <a href="../staff/">회원앱</a>으로 로그인해 주세요.</p>
-    </form>
+          </form>
 
     <!-- 입점 신청 -->
     <form id="vJoin" novalidate hidden>
-      <div><h1>장례식장 입점 신청</h1><p class="lead">펫동행에서 보호자 예약과 결제를 받습니다. 사무국 확인 뒤 승인되면 예약 목록에 나옵니다.</p></div>
+      <div><h1>입점 신청</h1><p class="lead">펫동행에서 보호자 예약과 결제를 받습니다. 사무국 확인 뒤 승인되면 예약 목록에 나옵니다.</p></div>
+      <div class="field">
+        <span class="lab">업체 종류</span>
+        <div class="seg" role="radiogroup" aria-label="업체 종류">
+          <input type="radio" name="j-kind" id="j-kind1" value="fixed" checked><label for="j-kind1">고정식 장례식장<small>보호자가 찾아옴</small></label>
+          <input type="radio" name="j-kind" id="j-kind2" value="mobile"><label for="j-kind2">이동식 화장차량<small>보호자에게 찾아감</small></label>
+        </div>
+      </div>
       <div class="field"><label for="j-biz">상호</label><input id="j-biz" type="text" maxlength="40" placeholder="예) 하늘숲 반려동물장례식장"></div>
       <div class="row2">
         <div class="field"><label for="j-owner">대표자 이름</label><input id="j-owner" type="text" maxlength="20"></div>
@@ -90,12 +101,16 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
       <div class="field"><label for="j-phone">대표자 휴대폰 번호 <span class="muted">(로그인할 때 씁니다)</span></label><input id="j-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000"></div>
       <div class="field"><label for="j-pw">비밀번호 <span class="muted">(6자 이상)</span></label><input id="j-pw" type="password" autocomplete="new-password" style="width:100%;padding:11px 12px;border:1px solid #D6CEC0;border-radius:10px;font-size:16px"></div>
       <div class="field">
-        <span class="lab">장례식장 위치</span>
+        <span class="lab" id="j-loclab">장례식장 위치</span>
         <div class="row2"><select id="j-sido" aria-label="시·도"></select><select id="j-gu" aria-label="시·군·구"></select></div>
         <input id="j-addr" type="text" maxlength="100" placeholder="나머지 주소">
       </div>
+      <div class="field" id="j-coverwrap" hidden>
+        <span class="lab">차량이 가는 지역 <span class="muted">(여러 곳 고를 수 있습니다)</span></span>
+        <div class="cover" id="j-cover"></div>
+      </div>
       <div class="row2">
-        <div class="field"><label for="j-tel">장례식장 전화</label><input id="j-tel" type="tel" maxlength="20" placeholder="031-000-0000"></div>
+        <div class="field"><label for="j-tel">업체 전화</label><input id="j-tel" type="tel" maxlength="20" placeholder="031-000-0000"></div>
         <div class="field"><label for="j-hours">운영 시간</label><input id="j-hours" type="text" maxlength="40" placeholder="매일 09:00 ~ 21:00"></div>
       </div>
       <div class="field"><span class="lab">하는 일</span><div class="svcs" id="j-svc"><label><input type="checkbox" value="빈소">빈소</label><label><input type="checkbox" value="화장" checked>화장</label><label><input type="checkbox" value="봉안">봉안</label></div></div>
@@ -131,12 +146,13 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
       <div id="tBooks" class="stack"></div>
 
       <form id="tSetup" class="stack" novalidate hidden>
-        <p class="grp">기본 개별 화장 요금 (원) · 받지 않는 칸은 0</p>
+        <p class="grp" id="s-baselab">기본 개별 화장 요금 (원) · 받지 않는 칸은 0</p>
         <table class="price" id="s-base"></table>
         <p class="grp">추가 상품 <span class="muted" style="font-weight:400">(이름을 비우면 지워집니다)</span></p>
         <div class="stack" style="gap:6px" id="s-opts"></div>
         <button class="btn sm" type="button" id="s-addopt" style="align-self:flex-start">추가 상품 칸 더하기</button>
-        <div class="field"><label for="s-pickup">운구 요금 (집 → 장례식장, 원) <span class="muted">· 운구를 하지 않으면 0</span></label><input id="s-pickup" type="text" inputmode="numeric"></div>
+        <div class="field" id="s-pickwrap"><label for="s-pickup">운구 요금 (집 → 장례식장, 원) <span class="muted">· 운구를 하지 않으면 0</span></label><input id="s-pickup" type="text" inputmode="numeric"></div>
+        <div class="field" id="s-coverwrap" hidden><span class="lab">차량이 가는 지역</span><div class="cover" id="s-cover"></div></div>
         <p class="grp">예약 받는 시간</p>
         <div class="row4">
           <label>시작<select id="s-from"></select></label>
@@ -147,7 +163,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
         <p class="grp">막아 둘 시간 <span class="muted" style="font-weight:400">· 눌러서 예약을 받지 않을 시간을 고르세요 (초록색은 이미 예약된 시간)</span></p>
         <div class="days" id="s-bdays"></div>
         <div class="blk" id="s-blk"></div>
-        <p class="grp">장례식장 정보</p>
+        <p class="grp">업체 정보</p>
         <div class="row2">
           <div class="field"><label for="s-tel">전화</label><input id="s-tel" type="tel" maxlength="20"></div>
           <div class="field"><label for="s-hours">운영 시간</label><input id="s-hours" type="text" maxlength="40"></div>
@@ -210,15 +226,35 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
   function fillGu(){ var s=$('#j-sido').value; $('#j-gu').innerHTML=Object.keys(AREAS).filter(function(k){ return k.indexOf(s+' ')===0; }).map(function(k){ return '<option value="'+k+'">'+k.slice(s.length+1)+'</option>'; }).join(''); }
   $('#j-sido').innerHTML=SIDO.map(function(s){ return '<option>'+s+'</option>'; }).join(''); $('#j-sido').value='경기'; fillGu();
   $('#j-sido').addEventListener('change', fillGu);
+  function coverHtml(box, sel){
+    var by={}; Object.keys(AREAS).forEach(function(k){ var sd=k.split(' ')[0]; (by[sd]=by[sd]||[]).push(k); });
+    $(box).innerHTML=Object.keys(by).map(function(sd){ return '<div><div class="sd">'+sd+'</div><div class="gs">'+by[sd].map(function(k){ return '<label><input type="checkbox" value="'+k+'"'+(sel.indexOf(k)>=0?' checked':'')+'>'+k.slice(sd.length+1)+'</label>'; }).join('')+'</div></div>'; }).join('');
+  }
+  function coverOf(box){ return [].slice.call(document.querySelectorAll(box+' input:checked')).map(function(x){ return x.value; }); }
+  function joinKind(){ var m=(document.querySelector('input[name="j-kind"]:checked')||{}).value==='mobile';
+    $('#j-coverwrap').hidden=!m; $('#j-loclab').textContent = m ? '사무실·차고지 위치' : '장례식장 위치';
+    if (m && !$('#j-cover').children.length) coverHtml('#j-cover', []);
+    if (m) syncCover(); }
+  var autoCov='';
+  function syncCover(){
+    var g=$('#j-gu').value;
+    if (autoCov && autoCov!==g){ var o=document.querySelector('#j-cover input[value="'+autoCov+'"]'); if (o) o.checked=false; }
+    var i=document.querySelector('#j-cover input[value="'+g+'"]'); if (i){ autoCov = i.checked && autoCov!==g ? '' : g; i.checked=true; }
+  }
+  $('#j-cover').addEventListener('change', function(ev){ if (ev.target.value===autoCov) autoCov=''; });
+  $('#j-gu').addEventListener('change', function(){ if (!$('#j-coverwrap').hidden) syncCover(); });
+  $('#j-sido').addEventListener('change', function(){ if (!$('#j-coverwrap').hidden) syncCover(); });
+  document.querySelectorAll('input[name="j-kind"]').forEach(function(x){ x.addEventListener('change', joinKind); });
   function svcOf(box){ return [].slice.call(document.querySelectorAll(box+' input:checked')).map(function(x){ return x.value; }).join('·'); }
   $('#vJoin').addEventListener('submit', function(ev){
     ev.preventDefault(); err('#j-err');
-    var f={biz:$('#j-biz').value, owner:$('#j-owner').value, reg:$('#j-reg').value, phone:$('#j-phone').value, pw:$('#j-pw').value, area:$('#j-gu').value, addr:$('#j-addr').value, tel:$('#j-tel').value, hours:$('#j-hours').value, svc:svcOf('#j-svc'), consent:$('#j-agree').checked};
+    var kind=(document.querySelector('input[name="j-kind"]:checked')||{}).value||'fixed';
+    var f={kind:kind, cover: kind==='mobile' ? coverOf('#j-cover') : [], biz:$('#j-biz').value, owner:$('#j-owner').value, reg:$('#j-reg').value, phone:$('#j-phone').value, pw:$('#j-pw').value, area:$('#j-gu').value, addr:$('#j-addr').value, tel:$('#j-tel').value, hours:$('#j-hours').value, svc:svcOf('#j-svc'), consent:$('#j-agree').checked};
     var b=$('#j-go'); b.disabled=true;
     post({action:'pdhJoin', form:f}).then(function(r){
       b.disabled=false;
       if (!r.ok){ err('#j-err', r.error); return; }
-      $('#l-phone').value=f.phone; $('#vJoin').reset(); views('#vJoined'); window.scrollTo(0,0);
+      $('#l-phone').value=f.phone; $('#vJoin').reset(); $('#j-cover').innerHTML=''; autoCov=''; joinKind(); views('#vJoined'); window.scrollTo(0,0);
     }).catch(function(){ b.disabled=false; err('#j-err','연결이 고르지 않습니다. 잠시 뒤 다시 시도해 주세요.'); });
   });
   $('#vJoined').addEventListener('click', function(ev){ if (ev.target.closest('a[href="#login"]')){ ev.preventDefault(); history.replaceState(null,'',location.pathname); route(); } });
@@ -238,7 +274,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     var m=S.me; if (!m) return;
     $('#whoami').textContent=m.biz; $('#logout').hidden=false;
     $('#h-biz').textContent=m.biz;
-    $('#h-meta').textContent=m.area+' · '+(m.addr||'')+(m.tel?' · '+m.tel:'');
+    $('#h-meta').textContent=(m.kind==='mobile'?'이동식 화장차량 · 다니는 곳 '+(m.cover||[]).length+'개 지역':'고정식 장례식장 · '+m.area+' '+(m.addr||''))+(m.tel?' · '+m.tel:'');
     var hs=$('#h-status'), priced = PETS.some(function(p){ return SIZES.some(function(s){ return m.base[p] && m.base[p][s]>0; }); });
     if (m.status==='pending'){ hs.className='note warn'; hs.innerHTML='<b>승인을 기다리고 있습니다.</b> 승인되면 보호자 예약 목록에 나옵니다. 그 전에 요금·시간을 입력해 두세요.'; }
     else if (m.status==='stopped'){ hs.className='note crit'; hs.textContent='사무국이 예약 받기를 잠시 멈췄습니다. 문의: 010-2292-9295'; }
@@ -259,6 +295,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     var h='<div class="bk'+(b.status==='pending'?' new':'')+'"><div class="hd"><span class="when">'+dateText(b.date)+' '+esc(b.time)+'</span><span class="pill '+s[1]+'">'+s[0]+'</span></div>';
     h+='<div class="mt">'+esc(b.id)+' · '+esc(b.pet)+' '+esc(b.size)+' · 연락처 <a href="tel:'+esc(b.phone)+'">'+esc(b.phone.replace(/(\d{3})(\d{3,4})(\d{4})/,'$1-$2-$3'))+'</a></div>';
     h+='<div class="mt">'+b.items.map(function(i){ return esc(i.n); }).join(', ')+' · <span class="amt">'+won(b.total)+'</span> ('+esc(MNAME[b.method]||'')+(b.test?', 시험 결제':'')+')</div>';
+    if (b.kind==='mobile') h+='<div class="mt"><b>방문 주소: '+esc(b.varea)+' '+esc(b.addr2)+'</b></div>';
     if (b.pickup) h+='<div class="mt">운구: '+esc(b.addr2)+'</div>';
     if (b.memo) h+='<div class="mt">남기신 말: '+esc(b.memo)+'</div>';
     if (b.status==='pending') h+='<div class="mt" style="color:#8A5200">'+(left>0 ? Math.ceil(left/60000)+'분 안에 확정해 주세요. 지나면 자동 취소됩니다.' : '확정 시간이 지났습니다.')+'</div>';
@@ -306,6 +343,8 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     $('#s-base').innerHTML=h;
     $('#s-opts').innerHTML=''; (m.opts.length?m.opts:[null,null]).forEach(optRow);
     $('#s-pickup').value=m.pickup||0;
+    var mob=m.kind==='mobile'; $('#s-pickwrap').hidden=mob; $('#s-coverwrap').hidden=!mob; if (mob) coverHtml('#s-cover', m.cover||[]);
+    $('#s-baselab').textContent=(mob?'이동식 개별 화장':'기본 개별 화장')+' 요금 (원) · 받지 않는 칸은 0';
     $('#s-from').value=m.slots.from; $('#s-to').value=m.slots.to; $('#s-step').value=m.slots.step; $('#s-days').value=m.slots.days;
     $('#s-tel').value=m.tel||''; $('#s-hours').value=m.hours||''; $('#s-addr').value=m.addr||''; $('#s-note').value=m.note||'';
     document.querySelectorAll('#s-svc input').forEach(function(x){ x.checked=String(m.svc||'').indexOf(x.value)>=0; });
@@ -331,7 +370,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     var base={}; PETS.forEach(function(p){ base[p]={}; SIZES.forEach(function(s){ var i=document.querySelector('#s-base input[data-pet="'+p+'"][data-size="'+s+'"]'); base[p][s]=+num(i.value)||0; }); });
     var opts=[].slice.call(document.querySelectorAll('#s-opts .optrow')).map(function(r){ var i=r.querySelectorAll('input'); return {name:i[0].value.trim(), price:+num(i[1].value)||0}; }).filter(function(o){ return o.name; });
     var f={base:base, opts:opts, pickup:+num($('#s-pickup').value)||0, slots:{from:+$('#s-from').value, to:+$('#s-to').value, step:+$('#s-step').value, days:+$('#s-days').value}, blocks:Object.keys(S.blocks),
-      tel:$('#s-tel').value, hours:$('#s-hours').value, addr:$('#s-addr').value, note:$('#s-note').value, svc:svcOf('#s-svc')};
+      cover: coverOf('#s-cover'), tel:$('#s-tel').value, hours:$('#s-hours').value, addr:$('#s-addr').value, note:$('#s-note').value, svc:svcOf('#s-svc')};
     if (f.slots.to<=f.slots.from){ err('#s-err','끝 시간은 시작 시간보다 늦어야 합니다.'); return; }
     var b=$('#s-go'); b.disabled=true; b.textContent='저장하는 중';
     post({action:'pdhSave', pk:S.pk, form:f}).then(function(r){
