@@ -268,7 +268,7 @@ section.pmain{padding:14px 0 64px}
       <div class="field" id="bk-pickwrap">
         <span class="lab">운구</span>
         <label class="chk" for="bk-pick"><span class="l"><input type="checkbox" id="bk-pick">집에서 장례식장까지 모셔 가기</span><span class="pr" id="bk-pick-price"></span></label>
-        <input id="bk-addr" type="text" autocomplete="street-address" placeholder="모시러 갈 주소 (동, 도로명, 건물 이름과 호수)" hidden>
+        <div id="bk-addrwrap" hidden><input id="bk-addr" type="text" autocomplete="street-address" placeholder="모시러 갈 주소"></div>
       </div>
       <div class="field">
         <label for="bk-phone">연락처</label>
@@ -351,6 +351,7 @@ section.pmain{padding:14px 0 64px}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../call-areas.js"></script>
 <script src="fixed-places.js"></script>
+<script src="addr.js"></script>
 <script>
 (function(){
   'use strict';
@@ -512,7 +513,7 @@ section.pmain{padding:14px 0 64px}
   $('#pMob').addEventListener('submit', function(ev){
     ev.preventDefault();
     var F=S.find, f=F.f;
-    var form = {phone:$('#p-phone').value.trim(), area:f.area, addr:$('#p-addr').value.trim(), pet:f.pet, size:f.size, when:f.when, date:f.date, time:f.time, memo:$('#p-memo').value.trim(), consent:$('#p-agree').checked};
+    var form = {phone:$('#p-phone').value.trim(), area:f.area, addr:PDH_ADDR.value('p-addr'), pet:f.pet, size:f.size, when:f.when, date:f.date, time:f.time, memo:$('#p-memo').value.trim(), consent:$('#p-agree').checked};
     if (S.gps){ form.lat=S.gps[0]; form.lng=S.gps[1]; }
     var e='';
     if (form.phone.replace(/\D/g,'').length < 9) e='연락처를 적어 주세요.';
@@ -545,6 +546,7 @@ section.pmain{padding:14px 0 64px}
     return null;
   }
   function slotText(s){ return s ? dayLabelDate(s.date)+' '+s.t+'부터' : '예약 가능한 시간 없음'; }
+  function fullAddr(area, addr){ area=area===ETC?'':String(area||''); var gu=area.split(' ')[1]||area; return gu && String(addr).indexOf(gu)>=0 ? addr : (area+' '+addr).trim(); }
   function partners(){ return (S.find && S.find.partners) || []; }
   function mpartners(){ return (S.find && S.find.mpartners) || []; }
   function cardHtml(p, d, first, attr, demo){
@@ -613,8 +615,8 @@ section.pmain{padding:14px 0 64px}
       p.avail.forEach(function(day, k){ if (day.date===f.date){ d=k; t=''; day.times.some(function(x){ if (x.ok && x.t>=f.time){ t=x.t; return true; } }); } });
     }
     S.bk={p:p, d:d, t:t, opts:{}, pick:false};
-    $('#bk-vaddr').value='';
-    $('#bk-pick').checked=false; $('#bk-addr').hidden=true; $('#bk-err').hidden=true;
+    PDH_ADDR.set('bk-vaddr','');
+    $('#bk-pick').checked=false; $('#bk-addrwrap').hidden=true; PDH_ADDR.set('bk-addr',''); $('#bk-err').hidden=true;
     renderBook(); show('#pBook'); window.scrollTo(0,0);
   }
   $('#pf-partners').addEventListener('click', function(ev){
@@ -645,7 +647,7 @@ section.pmain{padding:14px 0 64px}
     var mob=p.kind==='mobile';
     $('#bk-pickwrap').hidden = mob || !(p.pickup>0);
     $('#bk-vwrap').hidden = !mob;
-    $('#bk-varea').textContent = mob ? (f.area===ETC ? '' : f.area+' 안의 주소를 적어 주세요.') : '';
+    $('#bk-varea').textContent = mob ? (f.area===ETC ? '' : f.area+' 안의 주소를 검색해 주세요.') : '';
     $('#bk-pick-price').textContent='+'+won(p.pickup);
     var T=bkTotal(); $('#bk-sum').innerHTML=sumHtml(T);
     $('#bk-next').textContent = won(T.tot)+' 결제하기';
@@ -653,12 +655,13 @@ section.pmain{padding:14px 0 64px}
   $('#bk-days').addEventListener('click', function(ev){ var b=ev.target.closest('[data-day]'); if (!b) return; S.bk.d=+b.getAttribute('data-day'); S.bk.t=''; renderBook(); });
   $('#bk-slots').addEventListener('click', function(ev){ var b=ev.target.closest('[data-slot]'); if (!b||b.disabled) return; S.bk.t=b.getAttribute('data-slot'); renderBook(); });
   $('#bk-opts').addEventListener('change', function(ev){ var id=ev.target.getAttribute('data-opt'); if (!id) return; S.bk.opts[id]=ev.target.checked; renderBook(); });
-  $('#bk-pick').addEventListener('change', function(){ S.bk.pick=this.checked; $('#bk-addr').hidden=!this.checked; renderBook(); });
+  $('#bk-pick').addEventListener('change', function(){ S.bk.pick=this.checked; $('#bk-addrwrap').hidden=!this.checked; renderBook(); });
   $('#bk-next').addEventListener('click', function(){
-    var B=S.bk, e='';
-    B.phone=$('#bk-phone').value.trim(); B.addr = B.p.kind==='mobile' ? $('#bk-vaddr').value.trim() : $('#bk-addr').value.trim(); B.memo=$('#bk-memo').value.trim();
+    var B=S.bk, f=S.find.f, e='';
+    B.phone=$('#bk-phone').value.trim(); B.addr = B.p.kind==='mobile' ? PDH_ADDR.value('bk-vaddr') : PDH_ADDR.value('bk-addr'); B.memo=$('#bk-memo').value.trim();
     if (!B.t) e='예약 시간을 골라 주세요.';
-    else if (B.p.kind==='mobile' && !B.addr) e='차량이 찾아갈 주소를 적어 주세요.';
+    else if (B.p.kind==='mobile' && !B.addr) e='주소 검색을 눌러 차량이 찾아갈 주소를 골라 주세요.';
+    else if (B.p.kind==='mobile' && PDH_ADDR.area('bk-vaddr') && f.area!==ETC && PDH_ADDR.area('bk-vaddr')!==f.area) e='고르신 주소('+PDH_ADDR.area('bk-vaddr')+')가 처음에 고르신 지역('+f.area+')과 다릅니다. 처음 화면에서 지역을 다시 골라 주세요.';
     else if (B.phone.replace(/\D/g,'').length<9) e='연락처를 적어 주세요.';
     else if (B.pick && !B.addr) e='운구를 고르셨으면 모시러 갈 주소를 적어 주세요.';
     var err=$('#bk-err'); err.textContent=e; err.hidden=!e; if (e) return;
@@ -754,7 +757,7 @@ section.pmain{padding:14px 0 64px}
     var times=[b.created, b.paidAt, b.confirmedAt];
     $('#dn-steps').innerHTML = steps.map(function(s,i){ var t=times[i]; return '<li class="'+(i<cur?'done':(i===cur?'now':''))+'"><span>'+s+(i<cur&&t?' <span class="when">'+hm(t)+'</span>':'')+(i===cur?' <span class="when">확인 중</span>':'')+'</span></li>'; }).join('');
     $('#dn-kv').innerHTML='<dt>'+(b.kind==='mobile'?'이동식 업체':'장례식장')+'</dt><dd>'+esc(b.biz)+'</dd><dt>예약 일시</dt><dd>'+esc(dateLong(b.date))+' '+esc(b.time)+'</dd><dt>반려동물</dt><dd>'+esc(b.pet)+' · '+esc(b.size)+'</dd>'+
-      (b.kind==='mobile' ? '<dt>방문 주소</dt><dd>'+esc(b.varea===ETC?'':b.varea)+' '+esc(b.addr2)+'</dd>' : '<dt>장소</dt><dd>'+esc(b.area)+' '+esc(b.addr||'')+'</dd>')+(b.pickup?'<dt>운구</dt><dd>'+esc(b.addr2)+'에서 모셔 갑니다</dd>':'')+'<dt>결제</dt><dd>'+esc(MNAME[b.method]||'')+'</dd>';
+      (b.kind==='mobile' ? '<dt>방문 주소</dt><dd>'+esc(fullAddr(b.varea, b.addr2))+'</dd>' : '<dt>장소</dt><dd>'+esc(b.area)+' '+esc(b.addr||'')+'</dd>')+(b.pickup?'<dt>운구</dt><dd>'+esc(b.addr2)+'에서 모셔 갑니다</dd>':'')+'<dt>결제</dt><dd>'+esc(MNAME[b.method]||'')+'</dd>';
     $('#dn-sum').innerHTML=sumHtml({items:b.items, tot:b.total});
     $('#dn-cancel').hidden = !(b.status==='pending' || b.status==='confirmed');
     var call=$('#dn-call'); if (b.tel){ call.hidden=false; call.href='tel:'+b.tel.replace(/\D/g,''); } else { call.hidden=true; }
@@ -910,6 +913,7 @@ section.pmain{padding:14px 0 64px}
   });
 
   // 처음 그리기
+  ['bk-vaddr','bk-addr','p-addr'].forEach(function(id){ PDH_ADDR.attach(id); });
   $('#p-sido').innerHTML = SIDO.concat([ETC]).map(function(s){ return '<option value="'+s+'">'+s+'</option>'; }).join('');
   fillGu();
   $('#p-date').value = ymd(new Date(Date.now()+86400000));

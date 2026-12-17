@@ -103,7 +103,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
       <div class="field">
         <span class="lab" id="j-loclab">장례식장 위치</span>
         <div class="row2"><select id="j-sido" aria-label="시·도"></select><select id="j-gu" aria-label="시·군·구"></select></div>
-        <input id="j-addr" type="text" maxlength="100" placeholder="나머지 주소">
+        <input id="j-addr" type="text" maxlength="100">
       </div>
       <div class="field" id="j-coverwrap" hidden>
         <span class="lab">차량이 가는 지역 <span class="muted">(여러 곳 고를 수 있습니다)</span></span>
@@ -183,6 +183,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
 </section>
 </main>
 <script src="../call-areas.js"></script>
+<script src="addr.js"></script>
 <script>
 (function(){
   'use strict';
@@ -249,12 +250,12 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
   $('#vJoin').addEventListener('submit', function(ev){
     ev.preventDefault(); err('#j-err');
     var kind=(document.querySelector('input[name="j-kind"]:checked')||{}).value||'fixed';
-    var f={kind:kind, cover: kind==='mobile' ? coverOf('#j-cover') : [], biz:$('#j-biz').value, owner:$('#j-owner').value, reg:$('#j-reg').value, phone:$('#j-phone').value, pw:$('#j-pw').value, area:$('#j-gu').value, addr:$('#j-addr').value, tel:$('#j-tel').value, hours:$('#j-hours').value, svc:svcOf('#j-svc'), consent:$('#j-agree').checked};
+    var f={kind:kind, cover: kind==='mobile' ? coverOf('#j-cover') : [], biz:$('#j-biz').value, owner:$('#j-owner').value, reg:$('#j-reg').value, phone:$('#j-phone').value, pw:$('#j-pw').value, area:$('#j-gu').value, addr:PDH_ADDR.value('j-addr'), tel:$('#j-tel').value, hours:$('#j-hours').value, svc:svcOf('#j-svc'), consent:$('#j-agree').checked};
     var b=$('#j-go'); b.disabled=true;
     post({action:'pdhJoin', form:f}).then(function(r){
       b.disabled=false;
       if (!r.ok){ err('#j-err', r.error); return; }
-      $('#l-phone').value=f.phone; $('#vJoin').reset(); $('#j-cover').innerHTML=''; autoCov=''; joinKind(); views('#vJoined'); window.scrollTo(0,0);
+      $('#l-phone').value=f.phone; $('#vJoin').reset(); PDH_ADDR.set('j-addr',''); $('#j-cover').innerHTML=''; autoCov=''; joinKind(); views('#vJoined'); window.scrollTo(0,0);
     }).catch(function(){ b.disabled=false; err('#j-err','연결이 고르지 않습니다. 잠시 뒤 다시 시도해 주세요.'); });
   });
   $('#vJoined').addEventListener('click', function(ev){ if (ev.target.closest('a[href="#login"]')){ ev.preventDefault(); history.replaceState(null,'',location.pathname); route(); } });
@@ -295,7 +296,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     var h='<div class="bk'+(b.status==='pending'?' new':'')+'"><div class="hd"><span class="when">'+dateText(b.date)+' '+esc(b.time)+'</span><span class="pill '+s[1]+'">'+s[0]+'</span></div>';
     h+='<div class="mt">'+esc(b.id)+' · '+esc(b.pet)+' '+esc(b.size)+' · 연락처 <a href="tel:'+esc(b.phone)+'">'+esc(b.phone.replace(/(\d{3})(\d{3,4})(\d{4})/,'$1-$2-$3'))+'</a></div>';
     h+='<div class="mt">'+b.items.map(function(i){ return esc(i.n); }).join(', ')+' · <span class="amt">'+won(b.total)+'</span> ('+esc(MNAME[b.method]||'')+(b.test?', 시험 결제':'')+')</div>';
-    if (b.kind==='mobile') h+='<div class="mt"><b>방문 주소: '+esc(b.varea)+' '+esc(b.addr2)+'</b></div>';
+    if (b.kind==='mobile') h+='<div class="mt"><b>방문 주소: '+esc((function(ar,ad){ var g=String(ar||'').split(' ')[1]||ar; return g && String(ad).indexOf(g)>=0 ? ad : (ar+' '+ad).trim(); })(b.varea, b.addr2))+'</b></div>';
     if (b.pickup) h+='<div class="mt">운구: '+esc(b.addr2)+'</div>';
     if (b.memo) h+='<div class="mt">남기신 말: '+esc(b.memo)+'</div>';
     if (b.status==='pending') h+='<div class="mt" style="color:#8A5200">'+(left>0 ? Math.ceil(left/60000)+'분 안에 확정해 주세요. 지나면 자동 취소됩니다.' : '확정 시간이 지났습니다.')+'</div>';
@@ -346,7 +347,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     var mob=m.kind==='mobile'; $('#s-pickwrap').hidden=mob; $('#s-coverwrap').hidden=!mob; if (mob) coverHtml('#s-cover', m.cover||[]);
     $('#s-baselab').textContent=(mob?'이동식 개별 화장':'기본 개별 화장')+' 요금 (원) · 받지 않는 칸은 0';
     $('#s-from').value=m.slots.from; $('#s-to').value=m.slots.to; $('#s-step').value=m.slots.step; $('#s-days').value=m.slots.days;
-    $('#s-tel').value=m.tel||''; $('#s-hours').value=m.hours||''; $('#s-addr').value=m.addr||''; $('#s-note').value=m.note||'';
+    $('#s-tel').value=m.tel||''; $('#s-hours').value=m.hours||''; PDH_ADDR.set('s-addr', m.addr||''); $('#s-note').value=m.note||'';
     document.querySelectorAll('#s-svc input').forEach(function(x){ x.checked=String(m.svc||'').indexOf(x.value)>=0; });
     S.blocks={}; (m.blocks||[]).forEach(function(k){ S.blocks[k]=1; }); S.bday=0;
     renderBlocks(); err('#s-err');
@@ -370,7 +371,7 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     var base={}; PETS.forEach(function(p){ base[p]={}; SIZES.forEach(function(s){ var i=document.querySelector('#s-base input[data-pet="'+p+'"][data-size="'+s+'"]'); base[p][s]=+num(i.value)||0; }); });
     var opts=[].slice.call(document.querySelectorAll('#s-opts .optrow')).map(function(r){ var i=r.querySelectorAll('input'); return {name:i[0].value.trim(), price:+num(i[1].value)||0}; }).filter(function(o){ return o.name; });
     var f={base:base, opts:opts, pickup:+num($('#s-pickup').value)||0, slots:{from:+$('#s-from').value, to:+$('#s-to').value, step:+$('#s-step').value, days:+$('#s-days').value}, blocks:Object.keys(S.blocks),
-      cover: coverOf('#s-cover'), tel:$('#s-tel').value, hours:$('#s-hours').value, addr:$('#s-addr').value, note:$('#s-note').value, svc:svcOf('#s-svc')};
+      cover: coverOf('#s-cover'), tel:$('#s-tel').value, hours:$('#s-hours').value, addr:PDH_ADDR.value('s-addr'), note:$('#s-note').value, svc:svcOf('#s-svc')};
     if (f.slots.to<=f.slots.from){ err('#s-err','끝 시간은 시작 시간보다 늦어야 합니다.'); return; }
     var b=$('#s-go'); b.disabled=true; b.textContent='저장하는 중';
     post({action:'pdhSave', pk:S.pk, form:f}).then(function(r){
@@ -380,6 +381,13 @@ table.price input{width:100%;padding:7px 6px;border:1px solid #D6CEC0;border-rad
     }).catch(function(){ b.disabled=false; b.textContent='저장하기'; err('#s-err','연결이 고르지 않습니다. 다시 눌러 주세요.'); });
   });
 
+  // 주소 검색: 입점 신청에서 주소를 고르면 시·도, 시·군·구도 맞춰 줍니다
+  PDH_ADDR.attach('j-addr'); PDH_ADDR.attach('s-addr');
+  $('#j-addr').addEventListener('change', function(){
+    var a=PDH_ADDR.area('j-addr'); if (!a || !AREAS[a]) return;
+    $('#j-sido').value=a.split(' ')[0]; fillGu(); $('#j-gu').value=a;
+    if (!$('#j-coverwrap').hidden) syncCover();
+  });
   // 처음
   try{ S.pk=localStorage.getItem(KEY)||null; }catch(e){ S.pk=null; }
   route();
