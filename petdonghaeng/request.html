@@ -9,7 +9,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
 <link href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet"/>
 <link href="../css/call.css" rel="stylesheet"/>
-<link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet"/>
 <style>
 body{margin:0;background:#F5F2EB;color:#2A2724;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:17px;line-height:1.85;word-break:keep-all;overflow-wrap:anywhere}
 :focus-visible{outline:2px solid #7A6247;outline-offset:3px}
@@ -348,7 +347,7 @@ section.pmain{padding:14px 0 64px}
 </div>
 </section>
 </main>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="kmap.js"></script>
 <script src="../call-areas.js"></script>
 <script src="fixed-places.js"></script>
 <script src="addr.js"></script>
@@ -440,7 +439,7 @@ section.pmain{padding:14px 0 64px}
   var PM = { map:null, layer:null };
   function drawFindMap(){
     var F=S.find, box=$('#pMap');
-    if (!window.L || !F.me){ box.hidden=true; $('#pk-mapmsg').textContent = F.me ? '지도를 불러오지 못했습니다.' : '그 밖의 지역은 지도에 표시하지 못합니다. 아래 목록에서 골라 주세요.'; return; }
+    if (!window.L || !F.me){ box.hidden=true; $('#pk-mapmsg').textContent = F.me ? '지도를 불러오는 중입니다…' : '그 밖의 지역은 지도에 표시하지 못합니다. 아래 목록에서 골라 주세요.'; return; }
     box.hidden=false;
     if (!PM.map){
       PM.map = L.map(box, {scrollWheelZoom:false});
@@ -807,7 +806,7 @@ section.pmain{padding:14px 0 64px}
     var line = (r.km!=null ? '남은 거리 약 '+r.km+'km · 약 '+r.eta+'분 · ' : '')+'차량 위치 '+hm(r.veh.at)+' 기준';
     if (age>=2) line += ' ('+age+'분 전 위치입니다)';
     if (r.dest && !r.dest.exact) line += ' · 도착지는 '+r.area+' 중심으로 표시했습니다';
-    if (!window.L){ box.hidden=true; $('#cMapFit').hidden=true; msg.textContent='지도를 불러오지 못했습니다. '+line; return; }
+    if (!window.L){ box.hidden=true; $('#cMapFit').hidden=true; msg.textContent='지도를 불러오는 중입니다… '+line; return; }
     box.hidden=false; $('#cMapFit').hidden=false; msg.textContent=line;
     if (!M.map){
       M.map = L.map(box, {scrollWheelZoom:false});
@@ -893,6 +892,11 @@ section.pmain{padding:14px 0 64px}
     }
   });
   $('#cMapFit').addEventListener('click', function(){ M.touched=false; mapUpdate(S.track); });
+  // 지도 프로그램(카카오맵 또는 대체 지도)이 늦게 준비되면 그때 다시 그린다
+  window.addEventListener('pdhmap', function(){
+    if (!$('#pPick').hidden && S.find && S.find.me){ $('#pk-mapmsg').textContent='장례식장 위치는 시·군·구 기준의 대략적인 위치입니다.'; drawFindMap(); }
+    if (!$('#cTrack').hidden && S.track) mapUpdate(S.track);
+  });
 
   $('#pFind').addEventListener('change', function(ev){
     if (ev.target.id==='p-sido'){ fillGu(); S.gps=null; $('#p-geo-msg').textContent=''; }
